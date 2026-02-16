@@ -62,26 +62,50 @@ const TraceabilityPanel = ({ context, compliance, goals, rulesCatalog, isMinimiz
             if (cleanName && !frameworks.includes(cleanName)) {
                 frameworks.push(cleanName);
             }
+
+            const classification = (item.classification || '').toLowerCase();
+            if (classification.includes('critical')) criticality.Critical++;
+            if (classification.includes('high')) criticality.High++;
+            if (classification.includes('medium')) criticality.Medium++;
         });
 
         return { frameworks, criticality };
     };
 
-    // Extract clean goal summary
-    const getGoalSummary = (goalText) => {
-        if (!goalText) return null;
+    // Extract clean goal summary from Array or String
+    const getGoalSummary = (goalData) => {
+        if (!goalData) return null;
 
-        const cleaned = stripMarkdown(goalText);
-        // Extract first meaningful sentence or paragraph
-        const match = cleaned.match(/^(.{0,150}[.!?])/);
-        if (match) return match[1];
+        // Handle Array (Phase 2 Refactor)
+        if (Array.isArray(goalData)) {
+            if (goalData.length === 0) return "No goals defined.";
+            // Return top 3 goals as summary
+            const topGoals = goalData.slice(0, 3).map(g => g.goal || g.id).join(', ');
+            return `${goalData.length} goals defined: ${topGoals}${goalData.length > 3 ? '...' : '.'}`;
+        }
 
-        return cleaned.substring(0, 150) + '...';
+        // Handle String (Legacy / Fallback)
+        if (typeof goalData === 'string') {
+            const cleaned = stripMarkdown(goalData);
+            const match = cleaned.match(/^(.{0,150}[.!?])/);
+            if (match) return match[1];
+            return cleaned.substring(0, 150) + '...';
+        }
+
+        return null;
     };
 
-    // Count rules by type - properly parse markdown table
-    const getRulesSummary = (rulesText) => {
-        if (!rulesText) return null;
+    // Count rules by type - handle Array or String
+    const getRulesSummary = () => {
+        // Try goals.rules array first (Preferred)
+        let rulesData = goals?.rules;
+
+        // Fallback to rulesCatalog prop if goals.rules is empty/undefined and rulesCatalog is provided
+        if ((!rulesData || rulesData.length === 0) && rulesCatalog) {
+            rulesData = rulesCatalog;
+        }
+
+        if (!rulesData) return null;
 
         const counts = {
             Technology: 0,
@@ -90,33 +114,39 @@ const TraceabilityPanel = ({ context, compliance, goals, rulesCatalog, isMinimiz
             total: 0
         };
 
-        // Split into lines and find table rows with RULE- IDs
-        const lines = rulesText.split('\n');
-        const ruleRows = lines.filter(line => {
-            return line.includes('RULE-') && line.includes('|');
-        });
+        // Handle Array (Phase 2 Refactor)
+        if (Array.isArray(rulesData)) {
+            counts.total = rulesData.length;
+            rulesData.forEach(rule => {
+                const type = (rule.type || '').toLowerCase();
+                if (type.includes('technolog')) counts.Technology++;
+                else if (type.includes('process')) counts.Process++;
+                else if (type.includes('people')) counts.People++;
+            });
+            return counts;
+        }
 
-        ruleRows.forEach(row => {
-            // Split by pipe - note: leading | creates empty first element
-            const columns = row.split('|').map(col => col.trim().replace(/\*\*/g, ''));
+        // Handle String (Legacy)
+        if (typeof rulesData === 'string') {
+            const lines = rulesData.split('\n');
+            const ruleRows = lines.filter(line => {
+                return line.includes('RULE-') && line.includes('|');
+            });
 
-            // Find the column containing RULE- (usually index 1 due to leading pipe)
-            const ruleCol = columns.findIndex(col => col.includes('RULE-'));
-            if (ruleCol === -1) return;
+            ruleRows.forEach(row => {
+                const columns = row.split('|').map(col => col.trim().replace(/\*\*/g, ''));
+                const ruleCol = columns.findIndex(col => col.includes('RULE-'));
+                if (ruleCol === -1) return;
 
-            counts.total++;
+                counts.total++;
+                const typeColumn = columns[ruleCol + 2] || '';
 
-            // The implementation type is 2 columns after the rule ID column
-            const typeColumn = columns[ruleCol + 2] || '';
-
-            if (typeColumn.includes('Technolog')) {
-                counts.Technology++;
-            } else if (typeColumn.includes('Process')) {
-                counts.Process++;
-            } else if (typeColumn.includes('People')) {
-                counts.People++;
-            }
-        });
+                if (typeColumn.includes('Technolog')) counts.Technology++;
+                else if (typeColumn.includes('Process')) counts.Process++;
+                else if (typeColumn.includes('People')) counts.People++;
+            });
+            return counts;
+        }
 
         return counts;
     };
@@ -124,7 +154,7 @@ const TraceabilityPanel = ({ context, compliance, goals, rulesCatalog, isMinimiz
     const companySummary = getCompanySummary();
     const complianceSummary = getComplianceSummary();
     const securitySummary = getGoalSummary(goals?.security);
-    const rulesSummary = getRulesSummary(rulesCatalog); // Use prop directly
+    const rulesSummary = getRulesSummary();
     const privacySummary = getGoalSummary(goals?.privacy);
 
     return (

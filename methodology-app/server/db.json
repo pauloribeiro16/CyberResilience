@@ -22,7 +22,7 @@
           "id": "3",
           "category": "1. Strategic & Regulatory Constraints",
           "question": "Corporate Liability Structure",
-          "answer": "**Autonomous Private Limited Company (Lda)**.Test Answer",
+          "answer": "**Autonomous Private Limited Company (Lda)**.",
           "implication": "Liability is contained within the entity; no parent company flow-down requirements."
         },
         {
@@ -447,7 +447,201 @@
         "people": []
       },
       "riskMatrix": []
+    },
+    "0a1df673-d23f-489b-9a42-209e13d8104e": {
+      "id": "0a1df673-d23f-489b-9a42-209e13d8104e",
+      "name": "Test Project Phase 2",
+      "context": [],
+      "compliance": [],
+      "goals": {
+        "privacy": "",
+        "security": "",
+        "rules": ""
+      },
+      "parsedRules": [],
+      "riskLoop": {
+        "technology": [],
+        "process": [],
+        "people": []
+      },
+      "riskMatrix": []
+    },
+    "1ad9cf56-3a8b-4ece-ac98-0977a6873fe2": {
+      "id": "1ad9cf56-3a8b-4ece-ac98-0977a6873fe2",
+      "name": "Test Project Phase 2",
+      "context": [
+        {
+          "id": "1",
+          "category": "Legal & Regulatory",
+          "question": "In which jurisdiction is the organization legally domiciled?",
+          "answer": "",
+          "implication": ""
+        },
+        {
+          "id": "2",
+          "category": "Legal & Regulatory",
+          "question": "What is the organization's primary industry sector?",
+          "answer": "",
+          "implication": ""
+        },
+        {
+          "id": "7",
+          "category": "Legal & Regulatory",
+          "question": "What is the nature of the system? (SaaS, Mobile, IoT)",
+          "answer": "",
+          "implication": ""
+        },
+        {
+          "id": "8",
+          "category": "Legal & Regulatory",
+          "question": "Does the system employ machine learning or AI?",
+          "answer": "",
+          "implication": ""
+        },
+        {
+          "id": "12",
+          "category": "Legal & Regulatory",
+          "question": "Are there data retention mandates?",
+          "answer": "",
+          "implication": ""
+        },
+        {
+          "id": "22",
+          "category": "Data Risk",
+          "question": "What types of data will be processed? (PII, Financial, etc.)",
+          "answer": "",
+          "implication": ""
+        },
+        {
+          "id": "25",
+          "category": "Data Risk",
+          "question": "Must data physically reside in a specific country?",
+          "answer": "",
+          "implication": ""
+        },
+        {
+          "id": "27",
+          "category": "Infrastructure Risk",
+          "question": "What is the infrastructure model (On-Prem, Cloud)?",
+          "answer": "",
+          "implication": ""
+        },
+        {
+          "id": "30",
+          "category": "Infrastructure Risk",
+          "question": "Will the system use its own IdP or integrate with existing?",
+          "answer": "",
+          "implication": ""
+        },
+        {
+          "id": "33",
+          "category": "Roles & Responsibilities",
+          "question": "Does executive leadership understand cyber liability?",
+          "answer": "",
+          "implication": ""
+        },
+        {
+          "id": "35",
+          "category": "Roles & Responsibilities",
+          "question": "Has the team received secure coding training?",
+          "answer": "",
+          "implication": ""
+        }
+      ],
+      "compliance": [
+        {
+          "framework": "GDPR",
+          "applicability": "Critical",
+          "classification": "High",
+          "drivers": "Privacy",
+          "implication": "Must secure data",
+          "reference": "Art. 32"
+        }
+      ],
+      "goals": {
+        "privacy": [
+          {
+            "id": "PG-01",
+            "goal": "Volatile Biometric Processing",
+            "description": "The system must execute all facial image capture, template generation, and 1:1 matching exclusively within volatile memory (RAM).",
+            "regulatory_basis": "GDPR Art. 25",
+            "rationale": "To prevent the creation of a persistent database of traveler biometrics on the local device."
+          },
+          {
+            "id": "PG-02",
+            "goal": "Document Read-Once-Discard",
+            "description": "Upon successful extraction and validation of passport chip data (DG1/DG2), the system must immediately overwrite the memory buffers.",
+            "regulatory_basis": "GDPR Art. 5(1)(e)",
+            "rationale": "To ensure that document data from a previous user is technically irretrievable."
+          },
+          {
+            "id": "PG-03",
+            "goal": "Automated Human Handoff",
+            "description": "The AI decision engine must not issue a \"Deny\" verdict. Route to Border Guard Station for manual adjudication.",
+            "regulatory_basis": "EU AI Act Art. 14",
+            "rationale": "To ensure that adverse decisions are subject to human review."
+          },
+          {
+            "id": "PG-04",
+            "goal": "Incident-Triggered Retention",
+            "description": "The system must default to data deletion. Retention only upon specific trigger events.",
+            "regulatory_basis": "NIS 2",
+            "rationale": "To balance forensics against data minimization for compliant travelers."
+          },
+          {
+            "id": "PG-05",
+            "goal": "Demographic Bias Monitoring",
+            "description": "The system must calculate and log aggregate metadata regarding False Rejection Rates.",
+            "regulatory_basis": "EU AI Act Art. 10",
+            "rationale": "To enable monitoring of algorithmic bias and accuracy without accumulating personal faces."
+          }
+        ],
+        "security": [
+          {
+            "id": "SG-01",
+            "goal": "Physical Tamper Resistance & Failsafe Logic",
+            "description": "The eGate chassis must implement active tamper-detection mechanisms (chassis intrusion switches).",
+            "regulatory_basis": "Common Criteria (EAL4+)",
+            "rationale": "To prevent physical breach and key zeroisation."
+          },
+          {
+            "id": "SG-02",
+            "goal": "Presentation Attack Detection (PAD)",
+            "description": "The biometric subsystem must implement ISO/IEC 30107-3 compliant mechanisms to detect spoofing.",
+            "regulatory_basis": "ISO/IEC 30107",
+            "rationale": "To prevent the injection of synthetic media into the verification pipeline."
+          },
+          {
+            "id": "SG-03",
+            "goal": "Secure & Atomic Over-The-Air (OTA) Updates",
+            "description": "The system must support cryptographically signed firmware updates with A/B partitioning.",
+            "regulatory_basis": "CRA",
+            "rationale": "To address vulnerabilities over its 10-year lifecycle without bricking."
+          },
+          {
+            "id": "SG-04",
+            "goal": "Unidirectional Network Segmentation",
+            "description": "Enforce strict separation between public-facing components and the secure government network.",
+            "regulatory_basis": "NIST SP 800-82",
+            "rationale": "To prevent unauthorized viewing or tunneling into sensitive networks."
+          },
+          {
+            "id": "SG-05",
+            "goal": "Supply Chain Integrity Enforcement (SBOM)",
+            "description": "The firmware build process must generate a comprehensive Software Bill of Materials (SBOM).",
+            "regulatory_basis": "CRA (Annex I)",
+            "rationale": "To prevent the persistence of supply-chain implants."
+          }
+        ],
+        "rules": []
+      },
+      "riskLoop": {
+        "technology": [],
+        "process": [],
+        "people": []
+      },
+      "riskMatrix": []
     }
   },
-  "activeProjectId": "d5d1542e-981d-41fc-aa4c-9b365a795f9e"
+  "activeProjectId": "1ad9cf56-3a8b-4ece-ac98-0977a6873fe2"
 }

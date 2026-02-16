@@ -1,5 +1,5 @@
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
-import { useState, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import Layout from './components/Layout';
 import Home from './pages/Home';
@@ -38,20 +38,55 @@ const ProtectedRoute = ({ element, phaseRequirement }) => {
   return allowed ? element : <Navigate to="/" replace />;
 };
 
+class ErrorBoundary extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = { hasError: false, error: null, errorInfo: null };
+  }
+
+  static getDerivedStateFromError(error) {
+    return { hasError: true };
+  }
+
+  componentDidCatch(error, errorInfo) {
+    console.error("Uncaught error:", error, errorInfo);
+    this.setState({ error, errorInfo });
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="p-10 bg-red-50 text-red-900">
+          <h1 className="text-2xl font-bold mb-4">Something went wrong.</h1>
+          <details className="whitespace-pre-wrap">
+            {this.state.error && this.state.error.toString()}
+            <br />
+            {this.state.errorInfo && this.state.errorInfo.componentStack}
+          </details>
+        </div>
+      );
+    }
+
+    return this.props.children;
+  }
+}
+
 function App() {
   return (
-    <Router>
-      <Layout>
-        <Routes>
-          <Route path="/" element={<Home />} />
-          <Route path="/regulations" element={<Regulations />} />
-          <Route path="/phase1" element={<Phase1 />} />
-          <Route path="/phase2" element={<ProtectedRoute element={<Phase2 />} phaseRequirement={2} />} />
-          <Route path="/phase3" element={<ProtectedRoute element={<Phase3 />} phaseRequirement={3} />} />
-          <Route path="/reports" element={<Reports />} />
-        </Routes>
-      </Layout>
-    </Router>
+    <ErrorBoundary>
+      <Router>
+        <Layout>
+          <Routes>
+            <Route path="/" element={<Home />} />
+            <Route path="/regulations" element={<Regulations />} />
+            <Route path="/phase1" element={<Phase1 />} />
+            <Route path="/phase2" element={<ProtectedRoute element={<Phase2 />} phaseRequirement={2} />} />
+            <Route path="/phase3" element={<ProtectedRoute element={<Phase3 />} phaseRequirement={3} />} />
+            <Route path="/reports" element={<Reports />} />
+          </Routes>
+        </Layout>
+      </Router>
+    </ErrorBoundary>
   );
 }
 

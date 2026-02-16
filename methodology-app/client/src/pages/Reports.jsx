@@ -207,7 +207,7 @@ const Reports = () => {
                                         <div key={idx} className="border-b border-gray-100 pb-4 last:border-b-0 last:pb-0">
                                             <p className="text-sm font-medium text-gray-700">{item.question}</p>
                                             <div className="text-gray-900 mt-1 prose prose-sm max-w-none">
-                                                <ReactMarkdown remarkPlugins={[remarkGfm]}>{item.answer || '_Not answered_'}</ReactMarkdown>
+                                                {item.answer ? <ReactMarkdown remarkPlugins={[remarkGfm]}>{item.answer}</ReactMarkdown> : <span className="text-gray-400 italic">_Not answered_</span>}
                                             </div>
                                         </div>
                                     ))}
@@ -230,7 +230,7 @@ const Reports = () => {
                                         <div key={idx} className="border border-gray-100 rounded-lg p-4">
                                             <div className="flex items-start justify-between mb-3">
                                                 <div className="prose prose-sm max-w-none">
-                                                    <ReactMarkdown remarkPlugins={[remarkGfm]}>{item.framework || ''}</ReactMarkdown>
+                                                    {item.framework ? <ReactMarkdown remarkPlugins={[remarkGfm]}>{item.framework}</ReactMarkdown> : null}
                                                 </div>
                                                 <span className="px-3 py-1 rounded-full text-xs font-medium bg-indigo-100 text-indigo-700 whitespace-nowrap ml-4">
                                                     {stripMd(item.applicability)}
@@ -240,7 +240,7 @@ const Reports = () => {
                                                 <div>
                                                     <p className="text-xs font-medium text-gray-500 uppercase mb-1">Classification</p>
                                                     <div className="prose prose-sm max-w-none text-gray-700">
-                                                        <ReactMarkdown remarkPlugins={[remarkGfm]}>{item.classification || '_N/A_'}</ReactMarkdown>
+                                                        {item.classification ? <ReactMarkdown remarkPlugins={[remarkGfm]}>{item.classification}</ReactMarkdown> : <span className="text-gray-400">_N/A_</span>}
                                                     </div>
                                                 </div>
                                                 <div>
@@ -250,13 +250,13 @@ const Reports = () => {
                                                 <div>
                                                     <p className="text-xs font-medium text-gray-500 uppercase mb-1">Drivers</p>
                                                     <div className="prose prose-sm max-w-none text-gray-700">
-                                                        <ReactMarkdown remarkPlugins={[remarkGfm]}>{item.drivers || '_N/A_'}</ReactMarkdown>
+                                                        {item.drivers ? <ReactMarkdown remarkPlugins={[remarkGfm]}>{item.drivers}</ReactMarkdown> : <span className="text-gray-400">_N/A_</span>}
                                                     </div>
                                                 </div>
                                                 <div>
                                                     <p className="text-xs font-medium text-gray-500 uppercase mb-1">Implication</p>
                                                     <div className="prose prose-sm max-w-none text-gray-700">
-                                                        <ReactMarkdown remarkPlugins={[remarkGfm]}>{item.implication || '_N/A_'}</ReactMarkdown>
+                                                        {item.implication ? <ReactMarkdown remarkPlugins={[remarkGfm]}>{item.implication}</ReactMarkdown> : <span className="text-gray-400">_N/A_</span>}
                                                     </div>
                                                 </div>
                                             </div>
@@ -276,7 +276,28 @@ const Reports = () => {
                     {expandedSections.privacy && (
                         <div className="mt-2 bg-white border border-slate-200 rounded-xl p-6 shadow-sm prose prose-sm max-w-none">
                             {caseData.goals?.privacy ? (
-                                <ReactMarkdown remarkPlugins={[remarkGfm]}>{caseData.goals.privacy}</ReactMarkdown>
+                                typeof caseData.goals.privacy === 'string' ? (
+                                    <ReactMarkdown remarkPlugins={[remarkGfm]}>{caseData.goals.privacy}</ReactMarkdown>
+                                ) : (
+                                    // Handle structured array
+                                    <div className="space-y-6">
+                                        {Array.isArray(caseData.goals.privacy) && caseData.goals.privacy.map((g, i) => (
+                                            <div key={i} className="border border-gray-200 rounded-lg p-4 bg-slate-50/50">
+                                                <div className="flex items-center justify-between mb-2">
+                                                    <h4 className="font-bold text-gray-900"><span className="text-gray-500 mr-2">{g.id}</span> {g.goal}</h4>
+                                                    {g.regulatory_basis && <span className="text-xs bg-indigo-100 text-indigo-700 px-2 py-0.5 rounded">{g.regulatory_basis}</span>}
+                                                </div>
+                                                {g.description && <p className="text-sm text-gray-700 mb-2">{g.description}</p>}
+                                                {g.rationale && (
+                                                    <div className="text-xs bg-white p-2 rounded border border-gray-200 text-gray-600">
+                                                        <span className="font-semibold text-gray-700">Rationale:</span> {g.rationale}
+                                                    </div>
+                                                )}
+                                                {g.metric && <p className="text-xs text-purple-600 mt-2"><span className="font-semibold">Metric:</span> {g.metric}</p>}
+                                            </div>
+                                        ))}
+                                    </div>
+                                )
                             ) : (
                                 <p className="text-gray-400 italic">No privacy goals defined.</p>
                             )}
@@ -290,7 +311,27 @@ const Reports = () => {
                     {expandedSections.security && (
                         <div className="mt-2 bg-white border border-slate-200 rounded-xl p-6 shadow-sm prose prose-sm max-w-none">
                             {caseData.goals?.security ? (
-                                <ReactMarkdown remarkPlugins={[remarkGfm]}>{caseData.goals.security}</ReactMarkdown>
+                                typeof caseData.goals.security === 'string' ? (
+                                    <ReactMarkdown remarkPlugins={[remarkGfm]}>{caseData.goals.security}</ReactMarkdown>
+                                ) : (
+                                    <div className="space-y-6">
+                                        {Array.isArray(caseData.goals.security) && caseData.goals.security.map((g, i) => (
+                                            <div key={i} className="border border-gray-200 rounded-lg p-4 bg-slate-50/50">
+                                                <div className="flex items-center justify-between mb-2">
+                                                    <h4 className="font-bold text-gray-900"><span className="text-gray-500 mr-2">{g.id}</span> {g.goal}</h4>
+                                                    {g.regulatory_basis && <span className="text-xs bg-indigo-100 text-indigo-700 px-2 py-0.5 rounded">{g.regulatory_basis}</span>}
+                                                </div>
+                                                {g.description && <p className="text-sm text-gray-700 mb-2">{g.description}</p>}
+                                                {g.rationale && (
+                                                    <div className="text-xs bg-white p-2 rounded border border-gray-200 text-gray-600">
+                                                        <span className="font-semibold text-gray-700">Strategy/Rationale:</span> {g.rationale}
+                                                    </div>
+                                                )}
+                                                {g.metric && <p className="text-xs text-purple-600 mt-2"><span className="font-semibold">Metric:</span> {g.metric}</p>}
+                                            </div>
+                                        ))}
+                                    </div>
+                                )
                             ) : (
                                 <p className="text-gray-400 italic">No security goals defined.</p>
                             )}
@@ -304,7 +345,15 @@ const Reports = () => {
                     {expandedSections.rules && (
                         <div className="mt-2 bg-white border border-slate-200 rounded-xl p-6 shadow-sm prose prose-sm max-w-none">
                             {caseData.goals?.rules ? (
-                                <ReactMarkdown remarkPlugins={[remarkGfm]}>{caseData.goals.rules}</ReactMarkdown>
+                                typeof caseData.goals.rules === 'string' ? (
+                                    <ReactMarkdown remarkPlugins={[remarkGfm]}>{caseData.goals.rules}</ReactMarkdown>
+                                ) : (
+                                    <ul className="list-disc pl-5">
+                                        {Array.isArray(caseData.goals.rules) && caseData.goals.rules.map((r, i) => (
+                                            <li key={i}><strong>{r.id}:</strong> {r.statement} ({r.type})</li>
+                                        ))}
+                                    </ul>
+                                )
                             ) : (
                                 <p className="text-gray-400 italic">No rules defined.</p>
                             )}

@@ -8,21 +8,142 @@ const { v4: uuidv4 } = require('uuid');
 const app = express();
 const port = 3001;
 
+// Middleware
 app.use(cors());
 app.use(express.json());
 
-// Multer setup for file uploads
+// Set up file storage for uploads
 const upload = multer({ dest: 'uploads/' });
+
+// Database simulation (JSON file)
+const DB_FILE = path.join(__dirname, 'db.json');
+
+// Initial Data Structure
+let projects = {};
+let activeProjectId = null;
+
+// Helper to load DB
+const loadDB = () => {
+    if (fs.existsSync(DB_FILE)) {
+        try {
+            const data = JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
+            projects = data.projects || {};
+            activeProjectId = data.activeProjectId;
+            console.log("Loaded database from disk.");
+        } catch (e) {
+            console.error("Error loading DB:", e);
+        }
+    }
+};
+
+// Helper to save DB
+const saveDB = () => {
+    const data = { projects, activeProjectId };
+    fs.writeFileSync(DB_FILE, JSON.stringify(data, null, 2));
+};
+
+// Helper to create a new project structure
+const createProject = (name) => ({
+    id: uuidv4(),
+    name,
+    context: [],
+    compliance: [],
+    goals: {
+        privacy: [],
+        security: [],
+        rules: []
+    },
+    riskLoop: {
+        technology: [],
+        process: [],
+        people: []
+    },
+    riskMatrix: []
+});
+
+// Load DB on start
+loadDB();
 
 // --- Parsers ---
 
-// Helper to clean input text (general function)
 function cleanText(text) {
     if (!text) return '';
-    return text.trim().replace(/<br\s*\/?>/gi, '\n\n');
+    return text.trim();
 }
 
-// Helper to parse Company Context markdown
+// VALDIATION HELPER
+// Helper to parse ANY Markdown Table into an array of objects
+// Assumes the first row (ignoring separator) is the header
+function parseMarkdownTable(markdown, mapHeaders, requiredHeaders = []) {
+    if (!markdown) throw new Error("Empty content");
+
+    const lines = markdown.split('\n');
+    const data = [];
+    let headers = [];
+
+    lines.forEach((line, index) => {
+        const trimmed = line.trim();
+        if (!trimmed.startsWith('|')) return;
+
+        // Split and clean cells - handle edge cases
+        // Remove leading/trailing pipes if they exist to avoid empty strings at ends
+        const content = trimmed.replace(/^\|/, '').replace(/\|$/, '');
+        const rowValues = content.split('|').map(c => cleanText(c));
+
+        if (trimmed.includes('---')) return; // Separator
+
+        if (headers.length === 0) {
+            // This is the header row
+            headers = rowValues.map(h => h.toLowerCase().trim());
+
+            // Validate headers
+            if (requiredHeaders.length > 0) {
+                // Check if all required headers are present (partial match allowed)
+                const missing = requiredHeaders.filter(req => !headers.some(h => h.includes(req.toLowerCase())));
+                if (missing.length > 0) {
+                    throw new Error(`Invalid table format. Missing required columns: ${missing.join(', ')}`);
+                }
+            }
+            return;
+        }
+
+        // Data row
+        if (rowValues.length > 0) {
+            const rowObj = {};
+            let hasData = false;
+            rowValues.forEach((val, i) => {
+                if (headers[i]) {
+                    // Map header to consistent key if mapper provided
+                    const headerKey = headers[i];
+                    // Find mapping key by checking if header contains the key (loose match)
+                    let mappedKey = headerKey;
+
+                    if (mapHeaders) {
+                        // 1. Direct match
+                        if (mapHeaders[headerKey]) {
+                            mappedKey = mapHeaders[headerKey];
+                        } else {
+                            // 2. Partial match in keys (e.g. "goal id" -> "id")
+                            const mappingKey = Object.keys(mapHeaders).find(k => headerKey.includes(k));
+                            if (mappingKey) mappedKey = mapHeaders[mappingKey];
+                        }
+                    }
+
+                    rowObj[mappedKey] = val;
+                    if (val) hasData = true;
+                }
+            });
+            // Only add if it has some meaningful data
+            if (hasData && Object.keys(rowObj).length > 0) {
+                data.push(rowObj);
+            }
+        }
+    });
+
+    if (data.length === 0) throw new Error("No valid data rows found in the table.");
+    return data;
+}
+
 function parseCompanyContext(markdown) {
     const sections = [];
     const lines = markdown.split('\n');
@@ -32,7 +153,7 @@ function parseCompanyContext(markdown) {
     const regexCategory = /^####\s+(.*)/;
     const regexQuestion = /^\*\*(\d+)\.\s+(.*?):\*\*/;
     const regexAnswer = /^\*\s+\*\*Answer:\*\*\s+(.*)/;
-    const regexImplication = /^\*\s+\*Implication:\*\s+(.*)/;
+    const regexImplication = /^\*\s+\*\*Implication:\*\*\s+(.*)/;
 
     let currentItem = {};
 
@@ -68,130 +189,128 @@ function parseCompanyContext(markdown) {
     return sections;
 }
 
-// Helper to parse Compliance Context markdown table
 function parseComplianceContext(markdown) {
-    const lines = markdown.split('\n');
-    const data = [];
-    let inTable = false;
-
-    // Simple table parser assuming the structure: | Framework | Applicability | Classification | Drivers | Implication | Reference |
-
-    lines.forEach(line => {
-        const trimmed = line.trim();
-        if (trimmed.startsWith('|')) {
-            // Skip separator line
-            if (trimmed.includes('---')) return;
-            // Skip header line (naive check)
-            if (trimmed.includes('Regulatory Framework') && trimmed.includes('Applicability')) return;
-
-            const cells = trimmed.split('|').map(c => cleanText(c)).filter(c => c !== '');
-            if (cells.length >= 5) { // Ensure enough columns
-                data.push({
-                    framework: cells[0],
-                    applicability: cells[1],
-                    classification: cells[2],
-                    drivers: cells[3],
-                    implication: cells[4],
-                    reference: cells[5] || ''
-                });
-            }
-        }
-    });
-    return data;
+    const mapping = {
+        'framework': 'framework',
+        'applicability': 'applicability',
+        'classification': 'classification',
+        'drivers': 'drivers',
+        'implication': 'implication',
+        'reference': 'reference'
+    };
+    return parseMarkdownTable(markdown, mapping);
 }
 
-
-// Helper to parse Rules Catalog markdown table
 function parseRulesCatalog(markdown) {
-    const lines = markdown.split('\n');
-    const data = [];
+    const mapping = {
+        'rule id': 'id',
+        'id': 'id',
+        'statement': 'statement',
+        'rule statement': 'statement',
+        'type': 'type',
+        'implementation type': 'type',
+        'traceability': 'traceability'
+    };
 
-    lines.forEach(line => {
-        const trimmed = line.trim();
-        if (trimmed.startsWith('|')) {
-            // Skip separator line
-            if (trimmed.includes('---')) return;
-            // Skip header line
-            if (trimmed.includes('Rule ID') && trimmed.includes('Rule Statement')) return;
+    // Strict validation: Must have ID and Statement columns
+    const data = parseMarkdownTable(markdown, mapping, ['id', 'statement']);
 
-            const cells = trimmed.split('|').map(c => cleanText(c)).filter(c => c !== '');
-            if (cells.length >= 4) {
-                // Detect type based on keywords in the column
-                let type = 'Technology';
-                const typeCell = cells[2].toLowerCase();
-                if (typeCell.includes('process')) type = 'Process';
-                else if (typeCell.includes('people')) type = 'People';
+    return data.map(item => {
+        let type = 'Technology';
+        const raw = (item.type || '').toLowerCase();
+        if (raw.includes('process')) type = 'Process';
+        else if (raw.includes('people')) type = 'People';
 
-                data.push({
-                    id: cells[0],
-                    statement: cells[1],
-                    type: type, // Normalized type
-                    rawType: cells[2],
-                    traceability: cells[3]
-                });
-            }
-        }
+        return {
+            ...item,
+            type,
+            rawType: item.type
+        };
     });
-    return data;
 }
 
-// --- Data Store with Persistence ---
-const DB_FILE = path.join(__dirname, 'db.json');
-let projects = {};
-let activeProjectId = null;
+function parseGoalMarkdown(markdown) {
+    if (markdown.includes('|') && markdown.includes('---')) {
+        // Flexible mapping for various table headers
+        // Keys are lowercased header names from MD, Values are internal object keys
+        const mapping = {
+            'id': 'id',
+            'privacy goal': 'goal',
+            'security goal': 'goal',
+            'security goal statement': 'goal',
+            'objective': 'goal',
+            'goal': 'goal',
 
-// Helper to save to disk
-const saveDB = () => {
-    const data = { projects, activeProjectId };
-    fs.writeFileSync(DB_FILE, JSON.stringify(data, null, 2));
-};
+            // Description / Functional Req
+            'functional requirement': 'description',
+            'functional requirement (concrete behavior)': 'description',
+            'concrete behavior': 'description',
+            'description': 'description',
 
-// Helper to load from disk
-const loadDB = () => {
-    if (fs.existsSync(DB_FILE)) {
-        try {
-            const data = JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
-            projects = data.projects || {};
-            activeProjectId = data.activeProjectId;
-            console.log("Loaded database from disk.");
-        } catch (e) {
-            console.error("Error loading DB:", e);
-        }
+            // Rationale / Strategy
+            'rationale': 'rationale',
+            'strategic conflict & resolution': 'rationale',
+            'strategic conflict': 'rationale',
+
+            // Regulatory / Source
+            'regulatory basis': 'regulatory_basis',
+            'regulatory': 'regulatory_basis',
+            'source & best practice': 'regulatory_basis',
+            'source': 'regulatory_basis',
+            'best practice': 'regulatory_basis',
+
+            'metric': 'metric',
+            'success metric': 'metric'
+        };
+
+        const parsed = parseMarkdownTable(markdown, mapping);
+
+        // Post-processing to ensure mandatory fields exist or have defaults relative to the specific file type if needed
+        return parsed.map(item => ({
+            id: item.id || 'N/A',
+            goal: item.goal || 'Untitled Goal',
+            description: item.description || '', // Functional Req
+            rationale: item.rationale || '',     // Strategy
+            regulatory_basis: item.regulatory_basis || '', // Source
+            metric: item.metric || ''
+        }));
     }
-};
 
-// Helper to create a new project structure
-const createProject = (name) => ({
-    id: uuidv4(),
-    name,
-    context: [],
-    compliance: [],
-    goals: {
-        privacy: "",
-        security: "",
-        rules: "" // Raw markdown
-    },
-    parsedRules: [],
-    riskLoop: {
-        technology: [],
-        process: [],
-        people: []
-    },
-    riskMatrix: []
+    // Fallback for non-table markdown (should ideally be rejected if we enforce structure, but keeping fallback for safety)
+    return [{ id: '1', goal: 'Unstructured Goal', description: markdown, rationale: '', regulatory_basis: '', metric: '' }];
+}
+
+
+// --- Routes ---
+
+// Get all projects
+app.get('/api/projects', (req, res) => {
+    const list = Object.values(projects).map(p => ({ id: p.id, name: p.name }));
+    res.json({ success: true, projects: list, activeProjectId });
 });
 
-// Initialize
-loadDB();
+app.post('/api/projects/switch', (req, res) => {
+    const { projectId } = req.body;
+    if (projects[projectId]) {
+        activeProjectId = projectId;
+        saveDB();
+        res.json({ success: true, activeProjectId });
+    } else {
+        res.status(404).json({ success: false, message: 'Project not found' });
+    }
+});
 
-if (!activeProjectId || Object.keys(projects).length === 0) {
-    const defaultProject = createProject("Default Project");
-    projects[defaultProject.id] = defaultProject;
-    activeProjectId = defaultProject.id;
+app.post('/api/projects', (req, res) => {
+    const { name } = req.body;
+    if (!name) return res.status(400).send("Name required");
+    const newProject = createProject(name);
+    projects[newProject.id] = newProject;
+    activeProjectId = newProject.id;
     saveDB();
-}
+    res.json({ success: true, project: newProject });
+});
 
-
-// Middleware to ensure active project
+// Middleware to get active project
 const withActiveProject = (req, res, next) => {
     if (!activeProjectId || !projects[activeProjectId]) {
         return res.status(404).json({ success: false, message: "No active project" });
@@ -200,295 +319,118 @@ const withActiveProject = (req, res, next) => {
     next();
 };
 
-// --- Project Management Endpoints ---
+app.get('/api/case-data', withActiveProject, (req, res) => {
+    // Calculate progress stats
+    const p = req.project;
+    const progress = {
+        phase1: p.context.length > 0 && p.compliance.length > 0,
+        phase2: (p.goals.privacy.length > 0 || p.goals.security.length > 0) && p.goals.rules.length > 0,
+        phase3: p.riskLoop.technology.length > 0
+    };
 
-app.get('/api/projects', (req, res) => {
-    const projectList = Object.values(projects).map(p => ({ id: p.id, name: p.name, isActive: p.id === activeProjectId }));
-    res.json({ success: true, data: projectList });
+    res.json({
+        success: true,
+        data: { ...p, progress }
+    });
 });
 
-app.post('/api/projects', (req, res) => {
-    const { name } = req.body;
-    if (!name) return res.status(400).send("Project name required");
-
-    const newProject = createProject(name);
-    projects[newProject.id] = newProject;
-    activeProjectId = newProject.id; // Switch to new project automatically
-    saveDB();
-
-    res.json({ success: true, data: newProject });
-});
-
-app.post('/api/projects/switch', (req, res) => {
-    const { id } = req.body;
-    if (!projects[id]) return res.status(404).send("Project not found");
-
-    activeProjectId = id;
-    saveDB();
-    res.json({ success: true, message: `Switched to project ${projects[id].name}` });
-});
-
-app.put('/api/projects/rename', (req, res) => {
-    const { name } = req.body;
-    if (!name || !name.trim()) return res.status(400).send("Project name required");
-    if (!projects[activeProjectId]) return res.status(404).send("No active project");
-
-    projects[activeProjectId].name = name.trim();
-    saveDB();
-    res.json({ success: true, message: `Project renamed to ${name.trim()}` });
-});
-
-// --- Phase 1: Context ---
-
-app.post('/api/parse-context', upload.single('file'), withActiveProject, (req, res) => {
+app.post('/api/save-context', upload.single('file'), withActiveProject, (req, res) => {
     try {
-        console.log(`[Parse Context] Request received. File: ${req.file ? req.file.path : 'Missing'}`);
-        if (!req.file) {
-            return res.status(400).send('No file uploaded.');
-        }
-
+        if (!req.file) return res.status(400).send('No file uploaded.');
         const filePath = req.file.path;
         const markdown = fs.readFileSync(filePath, 'utf8');
-        fs.unlinkSync(filePath);
+        fs.unlinkSync(filePath); // Clean up
 
-        const parsedData = parseCompanyContext(markdown);
-        console.log(`[Parse Context] Parsed ${parsedData.length} items`);
-        req.project.context = parsedData;
-        saveDB();
+        const type = req.body.type; // 'company' or 'compliance'
 
-        res.json({ success: true, data: parsedData });
-
-    } catch (error) {
-        console.error('Error parsing file:', error);
-        res.status(500).send('Error parsing file.');
-    }
-});
-
-app.post('/api/parse-compliance', upload.single('file'), withActiveProject, (req, res) => {
-    try {
-        console.log(`[Parse Compliance] Request received. File: ${req.file ? req.file.path : 'Missing'}`);
-        if (!req.file) {
-            return res.status(400).send('No file uploaded.');
+        if (type === 'company') {
+            req.project.context = parseCompanyContext(markdown);
+        } else if (type === 'compliance') {
+            req.project.compliance = parseComplianceContext(markdown);
+        } else {
+            return res.status(400).send("Invalid context type");
         }
 
-        const filePath = req.file.path;
-        const markdown = fs.readFileSync(filePath, 'utf8');
-        fs.unlinkSync(filePath);
-
-        const parsedData = parseComplianceContext(markdown);
-        console.log(`[Parse Compliance] Parsed ${parsedData.length} items`);
-        req.project.compliance = parsedData;
         saveDB();
-
-        res.json({ success: true, data: parsedData });
-
+        res.json({ success: true, data: type === 'company' ? req.project.context : req.project.compliance });
     } catch (error) {
-        console.error('Error parsing compliance file:', error);
-        res.status(500).send('Error parsing compliance file.');
+        res.status(500).send('Error parsing markdown: ' + error.message);
     }
 });
 
-app.post('/api/update-compliance', withActiveProject, (req, res) => {
-    const { index, item } = req.body;
-    console.log(`[Update Compliance] Index: ${index}`, item);
-
-    if (req.project.compliance && index >= 0 && index < req.project.compliance.length) {
-        req.project.compliance[index] = item;
-        saveDB();
-        res.json({ success: true, message: 'Updated successfully' });
-    } else {
-        console.error("Compliance item not found or index out of bounds");
-        res.status(404).send('Item not found');
-    }
-});
-
-app.post('/api/update-context', withActiveProject, (req, res) => {
-    const { id, answer, implication } = req.body;
-    const itemIndex = req.project.context.findIndex(item => item.id === id);
-
-    if (itemIndex > -1) {
-        req.project.context[itemIndex].answer = answer;
-        req.project.context[itemIndex].implication = implication;
-        saveDB();
-        res.json({ success: true, message: 'Updated successfully' });
-    } else {
-        res.status(404).send('Item not found');
-    }
-});
-
-// NEW: Save full context data (for Questionnaire Mode)
-app.post('/api/save-context-data', withActiveProject, (req, res) => {
-    const { data } = req.body;
-    if (!Array.isArray(data)) return res.status(400).send("Data must be an array");
-
-    req.project.context = data;
-    saveDB();
-    res.json({ success: true, message: 'Context saved successfully' });
-});
-
-// --- Phase 2: Goals ---
-
-app.post('/api/update-goal', withActiveProject, (req, res) => {
-    const { type, content } = req.body;
-    if (!type || !req.project.goals.hasOwnProperty(type)) {
-        return res.status(400).send('Invalid goal type');
-    }
-
-    req.project.goals[type] = content;
-
-    // Re-parse rules if updating rules catalog
-    if (type === 'rules') {
-        req.project.parsedRules = parseRulesCatalog(content);
-    }
-    saveDB();
-
-    res.json({ success: true, message: 'Goal updated' });
-});
-
+// Phase 2: Save Goals (Privacy, Security, Rules)
 app.post('/api/save-goals', upload.single('file'), withActiveProject, (req, res) => {
     try {
-        const type = req.body.type;
-        console.log(`[Upload Goal] Type: ${type}, File: ${req.file ? req.file.path : 'Missing'}`);
+        const type = req.body.type; // 'privacy', 'security', 'rules'
         if (!req.file || !type) return res.status(400).send('File and type required.');
 
         const filePath = req.file.path;
         const markdown = fs.readFileSync(filePath, 'utf8');
         fs.unlinkSync(filePath);
 
-        if (typeof req.project.goals[type] !== 'undefined') {
-            req.project.goals[type] = markdown;
-
-            // If updating rules, also parse them into structure
-            if (type === 'rules') {
-                req.project.parsedRules = parseRulesCatalog(markdown);
-            }
+        let parsedData = [];
+        if (type === 'rules') {
+            parsedData = parseRulesCatalog(markdown);
+        } else {
+            parsedData = parseGoalMarkdown(markdown);
         }
+
+        req.project.goals[type] = parsedData;
         saveDB();
 
-        res.json({ success: true, data: markdown, type });
+        res.json({ success: true, data: parsedData, type });
     } catch (error) {
-        res.status(500).send('Error ' + error.message);
+        // Return 400 for validation errors so frontend can display them nicely
+        res.status(400).send(error.message);
     }
 });
 
-// --- Phase 3: Risk Loop ---
+// Phase 2: CRUD Operations for Goals
+app.post('/api/update-goal-item', withActiveProject, (req, res) => {
+    const { type, index, item } = req.body;
+    if (!req.project.goals[type]) return res.status(400).send("Invalid goal type");
 
-app.post('/api/update-risk-track', withActiveProject, (req, res) => {
-    const { track, items } = req.body; // track: 'technology', 'process', 'people'
-
-    if (!['technology', 'process', 'people'].includes(track)) {
-        return res.status(400).send('Invalid track');
+    if (!Array.isArray(req.project.goals[type])) {
+        req.project.goals[type] = [];
     }
 
-    if (!Array.isArray(items)) {
-        return res.status(400).send('Items must be an array');
+    if (index >= 0 && index < req.project.goals[type].length) {
+        req.project.goals[type][index] = item;
+        saveDB();
+        res.json({ success: true, message: 'Updated successfully' });
+    } else {
+        res.status(404).send('Item not found');
+    }
+});
+
+app.post('/api/add-goal-item', withActiveProject, (req, res) => {
+    const { type, item } = req.body;
+    if (!req.project.goals[type]) req.project.goals[type] = [];
+
+    // Auto-generate ID if missing
+    if (!item.id) {
+        item.id = (req.project.goals[type].length + 1).toString();
     }
 
-    req.project.riskLoop[track] = items;
+    req.project.goals[type].push(item);
     saveDB();
-    res.json({ success: true, message: `${track} track updated`, data: items });
+    res.json({ success: true, message: 'Added successfully', data: item });
 });
 
-// NEW: Risk Matrix Endpoint
-app.post('/api/update-risk-matrix', withActiveProject, (req, res) => {
-    const { matrix } = req.body;
+app.post('/api/delete-goal-item', withActiveProject, (req, res) => {
+    const { type, index } = req.body;
+    if (!req.project.goals[type]) return res.status(400).send("Invalid goal type");
 
-    if (!Array.isArray(matrix)) {
-        return res.status(400).send('Matrix data must be an array');
+    if (index >= 0 && index < req.project.goals[type].length) {
+        req.project.goals[type].splice(index, 1);
+        saveDB();
+        res.json({ success: true, message: 'Deleted successfully' });
+    } else {
+        res.status(404).send('Item not found');
     }
-
-    req.project.riskMatrix = matrix;
-    saveDB();
-    res.json({ success: true, message: 'Risk Matrix updated', data: matrix });
 });
 
-// --- General ---
-
-const countMarkdownItems = (md) => {
-    if (!md) return 0;
-    // Count lines that look like list items or headers that aren't the title
-    const lines = md.split('\n');
-    return lines.filter(line => /^\s*[-*+]|^\s*\d+\./.test(line)).length;
-};
-
-const calculateStats = (project) => {
-    // 1. Regulatory Context Analysis
-    const applicableRegulations = project.compliance.filter(c =>
-        c.applicability &&
-        !c.applicability.toLowerCase().includes('exempt') &&
-        !c.applicability.toLowerCase().includes('n/a') &&
-        !c.applicability.toLowerCase().includes('not applicable')
-    );
-
-    const criticalityCounts = {
-        Critical: 0,
-        High: 0,
-        Medium: 0,
-        Low: 0
-    };
-
-    applicableRegulations.forEach(reg => {
-        const classification = (reg.classification || '').toLowerCase();
-        if (classification.includes('critical')) criticalityCounts.Critical++;
-        else if (classification.includes('high')) criticalityCounts.High++;
-        else if (classification.includes('medium')) criticalityCounts.Medium++;
-        else if (classification.includes('low')) criticalityCounts.Low++;
-    });
-
-    return {
-        contextCount: project.context.length,
-        complianceCount: project.compliance.length,
-        complianceApplicable: applicableRegulations.length,
-        regulatoryProfile: {
-            applicable: applicableRegulations.map(r => r.framework.replace(/\*\*/g, '').replace(/\*/g, '').trim()), // Clean markdown for display
-            criticality: criticalityCounts
-        },
-        goals: {
-            privacy: countMarkdownItems(project.goals.privacy),
-            security: countMarkdownItems(project.goals.security),
-            rules: countMarkdownItems(project.goals.rules)
-        },
-        riskLoop: {
-            technology: project.riskLoop.technology.length,
-            process: project.riskLoop.process.length,
-            people: project.riskLoop.people.length
-        }
-    };
-};
-
-const calculateProgress = (project) => {
-    // Relaxed check: Phase 1 is "done" if we have ANY context or compliance data
-    // This allows users to proceed even if they skip one part or verify later
-    const p1Complete = project.context.length > 0 || project.compliance.length > 0;
-    const p2Complete = project.goals.privacy.length > 0 && project.goals.security.length > 0 && project.goals.rules.length > 0;
-
-    return {
-        phase1: p1Complete,
-        phase2: p2Complete,
-        phase3: false // Phase 3 is the end for now
-    };
-};
-
-app.get('/api/case-data', withActiveProject, (req, res) => {
-    const progress = calculateProgress(req.project);
-    const stats = calculateStats(req.project);
-    res.json({
-        success: true,
-        data: { ...req.project, progress, stats }
-    });
-});
-
-
-app.post('/api/reset', withActiveProject, (req, res) => {
-    req.project.context = [];
-    req.project.compliance = [];
-    req.project.goals = { privacy: "", security: "", rules: "" };
-    req.project.parsedRules = [];
-    req.project.riskLoop = { technology: [], process: [], people: [] };
-    req.project.riskMatrix = [];
-    res.json({ success: true, message: 'Reset complete' });
-});
 
 app.listen(port, () => {
-    console.log(`Server running on port ${port}`);
+    console.log(`Server running at http://localhost:${port}`);
 });

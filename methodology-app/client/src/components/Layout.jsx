@@ -15,14 +15,24 @@ const Layout = ({ children }) => {
 
     const fetchProjects = () => {
         axios.get('http://localhost:3001/api/projects')
-            .then(res => setProjects(res.data.data))
-            .catch(err => console.error(err));
+            .then(res => {
+                if (res.data && res.data.success && Array.isArray(res.data.data)) {
+                    setProjects(res.data.data);
+                } else {
+                    console.warn("Invalid projects response:", res.data);
+                    setProjects([]);
+                }
+            })
+            .catch(err => {
+                console.error(err);
+                setProjects([]);
+            });
     };
 
     const fetchActiveData = () => {
         axios.get('http://localhost:3001/api/case-data')
             .then(res => {
-                if (res.data.success) setActiveProjectData(res.data.data);
+                if (res.data && res.data.success) setActiveProjectData(res.data.data);
             })
             .catch(err => console.error(err));
     };
@@ -32,7 +42,7 @@ const Layout = ({ children }) => {
         fetchActiveData();
     }, [location.pathname]); // Re-fetch on navigation
 
-    const activeProject = projects.find(p => p.isActive) || { name: "Select Project" };
+    const activeProject = (Array.isArray(projects) ? projects.find(p => p.isActive) : null) || { name: "Select Project" };
 
     const switchProject = async (id) => {
         try {
@@ -261,7 +271,7 @@ const Layout = ({ children }) => {
             {/* Main Content */}
             <main className="flex-1 overflow-y-auto">
                 {/* Top Bar with Save Button */}
-                <div className="bg-white border-b border-gray-200 px-8 py-4 flex items-center justify-between shadow-sm sticky top-0 z-10" style={{ paddingRight: '22rem' }}>
+                <div className="bg-white border-b border-gray-200 px-8 py-4 flex items-center justify-between shadow-sm sticky top-0 z-10 pr-80">
                     <div className="text-sm text-gray-500">
                         {navItems.find(item => item.path === location.pathname)?.label || 'RiskMethod'}
                     </div>
