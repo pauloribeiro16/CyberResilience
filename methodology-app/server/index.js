@@ -10,7 +10,8 @@ const port = 3001;
 
 // Middleware
 app.use(cors());
-app.use(express.json());
+app.use(express.json({ limit: '50mb' }));
+app.use(express.urlencoded({ limit: '50mb', extended: true }));
 
 // Set up file storage for uploads
 const upload = multer({ dest: 'uploads/' });
@@ -47,11 +48,13 @@ const createProject = (name) => ({
     id: uuidv4(),
     name,
     context: [],
+    businessGoals: [], // New field
     compliance: [],
     goals: {
         privacy: [],
         security: [],
-        rules: []
+        complianceRules: [],
+        bestPracticeRules: []
     },
     riskLoop: {
         technology: [],
@@ -63,6 +66,43 @@ const createProject = (name) => ({
 
 // Load DB on start
 loadDB();
+
+// Migrate old data structure to new structure
+const migrateDB = () => {
+    let migrated = false;
+    Object.values(projects).forEach(project => {
+        if (!project.goals) {
+            project.goals = { privacy: [], security: [], complianceRules: [], bestPracticeRules: [] };
+            migrated = true;
+        } else {
+            // Convert old 'rules' field to new structure
+            if (project.goals.rules !== undefined && !Array.isArray(project.goals.complianceRules)) {
+                project.goals.complianceRules = [];
+                project.goals.bestPracticeRules = [];
+                migrated = true;
+            }
+            // Ensure arrays exist
+            if (!Array.isArray(project.goals.complianceRules)) {
+                project.goals.complianceRules = [];
+                migrated = true;
+            }
+            if (!Array.isArray(project.goals.bestPracticeRules)) {
+                project.goals.bestPracticeRules = [];
+                migrated = true;
+            }
+            // Remove old 'rules' field
+            if (project.goals.rules !== undefined) {
+                delete project.goals.rules;
+                migrated = true;
+            }
+        }
+    });
+    if (migrated) {
+        console.log("Database migrated to new structure");
+        saveDB();
+    }
+};
+migrateDB();
 
 // --- Parsers ---
 
@@ -153,7 +193,8 @@ function parseCompanyContext(markdown) {
     const regexCategory = /^####\s+(.*)/;
     const regexQuestion = /^\*\*(\d+)\.\s+(.*?):\*\*/;
     const regexAnswer = /^\*\s+\*\*Answer:\*\*\s+(.*)/;
-    const regexImplication = /^\*\s+\*\*Implication:\*\*\s+(.*)/;
+    // Updated to handle bold (**), italic (*), or plain text for "Implication:"
+    const regexImplication = /^\*\s+(?:\*\*|\*)?Implication:(?:\*\*|\*)?\s+(.*)/i;
 
     let currentItem = {};
 
@@ -217,13 +258,55 @@ function parseRulesCatalog(markdown) {
 
     return data.map(item => {
         let type = 'Technology';
-        const raw = (item.type || '').toLowerCase();
-        if (raw.includes('process')) type = 'Process';
-        else if (raw.includes('people')) type = 'People';
+        let category = '';
+
+        // Parse implementation type and category
+        // Format: **Technology**<br>(Architecture) or just Technology
+        const typeRaw = (item.type || '').trim();
+        const typeMatch = typeRaw.match(/\*\*(.+?)\*\*/);
+        const categoryMatch = typeRaw.match(/\((.+?)\)/);
+
+        if (typeMatch) {
+            const extractedType = typeMatch[1].toLowerCase();
+            if (extractedType.includes('process')) type = 'Process';
+            else if (extractedType.includes('people')) type = 'People';
+            else type = 'Technology';
+        } else {
+            const raw = typeRaw.toLowerCase();
+            if (raw.includes('process')) type = 'Process';
+            else if (raw.includes('people')) type = 'People';
+        }
+
+        if (categoryMatch) {
+            category = categoryMatch[1];
+        }
+
+        // Parse statement to extract title and description
+        // Format: **Title**<br>Description
+        let title = '';
+        let description = '';
+        const statementRaw = (item.statement || '').trim();
+
+        const titleMatch = statementRaw.match(/\*\*(.+?)\*\*/);
+        if (titleMatch) {
+            title = titleMatch[1];
+            // Extract description after <br> or <br/>
+            const parts = statementRaw.split(/<br\s*\/?>/i);
+            if (parts.length > 1) {
+                description = parts.slice(1).join(' ').trim();
+            }
+        } else {
+            // If no title formatting, use the whole statement as description
+            description = statementRaw;
+        }
 
         return {
-            ...item,
-            type,
+            id: (item.id || '').replace(/\*\*/g, '').replace(/\*/g, '').trim(),
+            title: title,
+            statement: description || statementRaw,
+            type: type,
+            category: category,
+            traceability: (item.traceability || '').replace(/\*\*/g, '').replace(/\*/g, '').trim(),
             rawType: item.type
         };
     });
@@ -267,11 +350,11 @@ function parseGoalMarkdown(markdown) {
 
         // Post-processing to ensure mandatory fields exist or have defaults relative to the specific file type if needed
         return parsed.map(item => ({
-            id: item.id || 'N/A',
-            goal: item.goal || 'Untitled Goal',
-            description: item.description || '', // Functional Req
-            rationale: item.rationale || '',     // Strategy
-            regulatory_basis: item.regulatory_basis || '', // Source
+            id: (item.id || 'N/A').replace(/\*\*/g, '').replace(/\*/g, '').trim(),
+            goal: (item.goal || 'Untitled Goal').replace(/\*\*/g, '').replace(/\*/g, '').trim(), // Remove bold/italic
+            description: (item.description || '').replace(/\*\*/g, '').replace(/\*/g, '').trim(), // Functional Req - Remove bold/italic
+            rationale: (item.rationale || '').replace(/\*\*/g, '').replace(/\*/g, '').trim(), // Strategy
+            regulatory_basis: (item.regulatory_basis || '').replace(/\*\*/g, '').replace(/\*/g, '').trim(), // Source
             metric: item.metric || ''
         }));
     }
@@ -300,6 +383,8 @@ app.post('/api/projects/switch', (req, res) => {
     }
 });
 
+
+
 app.post('/api/projects', (req, res) => {
     const { name } = req.body;
     if (!name) return res.status(400).send("Name required");
@@ -319,18 +404,49 @@ const withActiveProject = (req, res, next) => {
     next();
 };
 
+app.put('/api/projects/rename', withActiveProject, (req, res) => {
+    const { name } = req.body;
+    if (!name) return res.status(400).send("Name required");
+
+    req.project.name = name;
+    projects[req.project.id].name = name; // Ensure main object is updated
+    saveDB();
+    res.json({ success: true, project: req.project });
+});
+
 app.get('/api/case-data', withActiveProject, (req, res) => {
     // Calculate progress stats
     const p = req.project;
     const progress = {
         phase1: p.context.length > 0 && p.compliance.length > 0,
-        phase2: (p.goals.privacy.length > 0 || p.goals.security.length > 0) && p.goals.rules.length > 0,
+        phase2: (p.goals.privacy.length > 0 || p.goals.security.length > 0) && (p.goals.complianceRules.length > 0 || p.goals.bestPracticeRules.length > 0),
         phase3: p.riskLoop.technology.length > 0
     };
 
+    // Calculate Dashboard Stats
+    let stats = {};
+    try {
+        stats = {
+            contextCount: (p.context || []).length,
+            complianceApplicable: (p.compliance || []).length,
+            regulatoryProfile: {
+                criticality: {
+                    Critical: (p.compliance || []).filter(c => (c.classification || '').toLowerCase().includes('critical')).length
+                }
+            },
+            goals: {
+                rules: (p.goals?.complianceRules?.length || 0) + (p.goals?.bestPracticeRules?.length || 0)
+            }
+        };
+    } catch (e) {
+        console.error("Error generating stats:", e);
+        // Fallback stats
+        stats = { contextCount: 0, complianceApplicable: 0, regulatoryProfile: { criticality: { Critical: 0 } }, goals: { rules: 0 } };
+    }
+
     res.json({
         success: true,
-        data: { ...p, progress }
+        data: { ...p, progress, stats }
     });
 });
 
@@ -358,10 +474,60 @@ app.post('/api/save-context', upload.single('file'), withActiveProject, (req, re
     }
 });
 
+// Save context data from questionnaire (no file upload)
+app.post('/api/save-context-data', withActiveProject, (req, res) => {
+    try {
+        const { data } = req.body;
+        if (!data || !Array.isArray(data)) {
+            return res.status(400).send('Invalid data format');
+        }
+
+        req.project.context = data;
+        saveDB();
+        res.json({ success: true, data: req.project.context });
+    } catch (error) {
+        res.status(500).send('Error saving context data: ' + error.message);
+    }
+});
+
+// Update individual context item
+app.post('/api/update-context', withActiveProject, (req, res) => {
+    try {
+        const { id, answer, implication } = req.body;
+        const item = req.project.context.find(i => i.id === id);
+        if (!item) return res.status(404).send('Item not found');
+
+        item.answer = answer;
+        item.implication = implication;
+        saveDB();
+        res.json({ success: true });
+    } catch (error) {
+        res.status(500).send('Error updating context: ' + error.message);
+    }
+});
+
+// Update compliance item
+app.post('/api/update-compliance', withActiveProject, (req, res) => {
+    try {
+        const { index, item } = req.body;
+        if (index < 0 || index >= req.project.compliance.length) {
+            return res.status(404).send('Item not found');
+        }
+
+        req.project.compliance[index] = item;
+        saveDB();
+        res.json({ success: true });
+    } catch (error) {
+        res.status(500).send('Error updating compliance: ' + error.message);
+    }
+});
+
+
+
 // Phase 2: Save Goals (Privacy, Security, Rules)
 app.post('/api/save-goals', upload.single('file'), withActiveProject, (req, res) => {
     try {
-        const type = req.body.type; // 'privacy', 'security', 'rules'
+        const type = req.body.type; // 'privacy', 'security', 'complianceRules', 'bestPracticeRules'
         if (!req.file || !type) return res.status(400).send('File and type required.');
 
         const filePath = req.file.path;
@@ -369,7 +535,7 @@ app.post('/api/save-goals', upload.single('file'), withActiveProject, (req, res)
         fs.unlinkSync(filePath);
 
         let parsedData = [];
-        if (type === 'rules') {
+        if (type === 'complianceRules' || type === 'bestPracticeRules') {
             parsedData = parseRulesCatalog(markdown);
         } else {
             parsedData = parseGoalMarkdown(markdown);
@@ -427,10 +593,97 @@ app.post('/api/delete-goal-item', withActiveProject, (req, res) => {
         res.json({ success: true, message: 'Deleted successfully' });
     } else {
         res.status(404).send('Item not found');
+        return res.status(404).send('Item not found');
     }
 });
 
+// Delete endpoints for clearing phase data
+app.post('/api/delete-context', withActiveProject, (req, res) => {
+    req.project.context = [];
+    saveDB();
+    res.json({ success: true, message: 'Deleted company context' });
+});
 
+app.post('/api/save-business-goals', withActiveProject, (req, res) => {
+    const { goals } = req.body;
+    if (!Array.isArray(goals)) return res.status(400).send("Goals must be an array");
+
+    req.project.businessGoals = goals;
+    projects[req.project.id].businessGoals = goals;
+    saveDB();
+    res.json({ success: true, data: req.project.businessGoals });
+});
+
+app.post('/api/delete-compliance', withActiveProject, (req, res) => {
+    try {
+        req.project.compliance = [];
+        saveDB();
+        res.json({ success: true, message: 'Compliance context deleted successfully' });
+    } catch (error) {
+        res.status(500).send('Error deleting compliance: ' + error.message);
+    }
+});
+
+app.post('/api/delete-goals', withActiveProject, (req, res) => {
+    try {
+        const { type } = req.body; // 'privacy', 'security', or 'rules'
+        if (!type || !['privacy', 'security', 'complianceRules', 'bestPracticeRules'].includes(type)) {
+            return res.status(400).send('Valid type required (privacy, security, complianceRules, or bestPracticeRules)');
+        }
+
+        req.project.goals[type] = [];
+        saveDB();
+        res.json({ success: true, message: `${type.charAt(0).toUpperCase() + type.slice(1)} goals deleted successfully` });
+    } catch (error) {
+        res.status(500).send('Error deleting goals: ' + error.message);
+    }
+});
+
+// Phase 3: Risk Loop (Iterations)
+app.post('/api/save-risk-loop', withActiveProject, (req, res) => {
+    try {
+        const { track, data } = req.body; // track: 'technology', 'process', 'people', data: [ { iteration: 1, ... } ]
+
+        if (!req.project.riskLoop) {
+            req.project.riskLoop = { technology: [], process: [], people: [] };
+        }
+
+        if (track && data) {
+            req.project.riskLoop[track] = data;
+            saveDB();
+            res.json({ success: true, message: `Saved ${track} iterations` });
+        } else {
+            res.status(400).send('Track and data required');
+        }
+    } catch (error) {
+        res.status(500).send('Error saving risk loop: ' + error.message);
+    }
+});
+
+app.post('/api/save-risk-loop-draft', withActiveProject, (req, res) => {
+    try {
+        const { draft } = req.body; // { technology: {...}, process: {...}, ... }
+        if (!req.project.riskLoopDraft) req.project.riskLoopDraft = {};
+
+        req.project.riskLoopDraft = draft;
+        saveDB();
+        res.json({ success: true });
+    } catch (error) {
+        res.status(500).send('Error saving draft: ' + error.message);
+    }
+});
+
+app.post('/api/update-risk-matrix', withActiveProject, (req, res) => {
+    try {
+        const { matrix } = req.body;
+        if (!Array.isArray(matrix)) return res.status(400).send("Matrix must be an array");
+        req.project.riskMatrix = matrix;
+        saveDB();
+        res.json({ success: true });
+    } catch (e) {
+        res.status(500).send("Error saving matrix: " + e.message);
+    }
+});
 app.listen(port, () => {
     console.log(`Server running at http://localhost:${port}`);
 });

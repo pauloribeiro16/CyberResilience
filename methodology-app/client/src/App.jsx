@@ -14,7 +14,7 @@ const ProtectedRoute = ({ element, phaseRequirement }) => {
   const [allowed, setAllowed] = useState(false);
 
   useEffect(() => {
-    axios.get('http://localhost:3001/api/case-data')
+    axios.get('/api/case-data')
       .then(res => {
         if (res.data.success) {
           const progress = res.data.data.progress;

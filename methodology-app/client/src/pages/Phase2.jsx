@@ -3,12 +3,14 @@ import axios from 'axios';
 import { Upload, Shield, FileText, Check, Lock, Edit2, Save, X, Plus, Trash2, ChevronRight, AlertCircle, AlertTriangle } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import TraceabilityPanel from '../components/TraceabilityPanel';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 
 const Phase2 = () => {
     const navigate = useNavigate();
     const [caseData, setCaseData] = useState(null);
     const [isPanelMinimized, setIsPanelMinimized] = useState(false);
-    const [activeTab, setActiveTab] = useState('privacy'); // privacy, security, rules
+    const [activeTab, setActiveTab] = useState('privacy'); // privacy, security, complianceRules, bestPracticeRules
 
     // Edit State
     const [editingId, setEditingId] = useState(null);
@@ -22,6 +24,7 @@ const Phase2 = () => {
     // Upload states
     const [uploading, setUploading] = useState(false);
     const [error, setError] = useState(null);
+    const [showDeleteAllModal, setShowDeleteAllModal] = useState(false);
 
     useEffect(() => {
         fetchData();
@@ -37,7 +40,7 @@ const Phase2 = () => {
     }, [activeTab]);
 
     const fetchData = () => {
-        axios.get('http://localhost:3001/api/case-data')
+        axios.get('/api/case-data')
             .then(res => {
                 if (res.data.success) setCaseData(res.data.data);
             })
@@ -56,7 +59,7 @@ const Phase2 = () => {
         setError(null);
 
         try {
-            await axios.post('http://localhost:3001/api/save-goals', formData, {
+            await axios.post('/api/save-goals', formData, {
                 headers: { 'Content-Type': 'multipart/form-data' }
             });
             fetchData();
@@ -89,12 +92,12 @@ const Phase2 = () => {
     const saveItem = async (index) => {
         try {
             if (isAdding) {
-                await axios.post('http://localhost:3001/api/add-goal-item', {
+                await axios.post('/api/add-goal-item', {
                     type: activeTab,
                     item: editForm
                 });
             } else {
-                await axios.post('http://localhost:3001/api/update-goal-item', {
+                await axios.post('/api/update-goal-item', {
                     type: activeTab,
                     index: index,
                     item: editForm
@@ -119,7 +122,7 @@ const Phase2 = () => {
         if (itemToDelete === null) return;
 
         try {
-            await axios.post('http://localhost:3001/api/delete-goal-item', {
+            await axios.post('/api/delete-goal-item', {
                 type: activeTab,
                 index: itemToDelete
             });
@@ -137,10 +140,26 @@ const Phase2 = () => {
         setIsAdding(true);
         setEditingId('NEW');
         setError(null);
-        if (activeTab === 'rules') {
-            setEditForm({ id: '', statement: '', type: 'Technology', traceability: '' });
+        if (activeTab === 'complianceRules' || activeTab === 'bestPracticeRules') {
+            setEditForm({ id: '', title: '', statement: '', type: 'Technology', category: '', traceability: '' });
         } else {
             setEditForm({ id: '', goal: '', description: '', metric: '' });
+        }
+    };
+
+    const handleDeleteAllGoals = async () => {
+        const typeName = activeTab === 'privacy' ? 'Privacy Goals' :
+            activeTab === 'security' ? 'Security Goals' :
+                activeTab === 'complianceRules' ? 'Compliance Rules' : 'Best Practice Rules';
+
+        try {
+            await axios.post('/api/delete-goals', { type: activeTab });
+            fetchData();
+            setShowDeleteAllModal(false); // Close modal on success
+        } catch (err) {
+            console.error(err);
+            setError('Failed to delete ' + typeName);
+            setShowDeleteAllModal(false); // Close modal even on error
         }
     };
 
@@ -150,7 +169,8 @@ const Phase2 = () => {
     const tabs = [
         { id: 'privacy', label: 'Privacy Goals', icon: Lock, description: "Define Privacy Goals based on GDPR/Context." },
         { id: 'security', label: 'Security Goals', icon: Shield, description: "Define Security Goals (Confidentiality, Integrity, Availability)." },
-        { id: 'rules', label: 'Rules Catalog', icon: FileText, description: "Establish the initial architectural rules catalog." },
+        { id: 'complianceRules', label: 'Compliance Rules', icon: FileText, description: "Mandatory regulations (GDPR, CRA, PCI-DSS)." },
+        { id: 'bestPracticeRules', label: 'Best Practice Rules', icon: FileText, description: "Industry standards (NIST, OWASP, ISO 27001)." },
     ];
 
     // Helper to check if a tab has data
@@ -256,6 +276,14 @@ const Phase2 = () => {
                                     <Plus className="h-4 w-4 mr-2" /> Add Item
                                 </button>
                             </div>
+                            {currentItems.length > 0 && (
+                                <button
+                                    onClick={() => setShowDeleteAllModal(true)}
+                                    className="flex items-center px-4 py-2 text-sm text-red-600 font-medium hover:underline"
+                                >
+                                    <Trash2 className="h-4 w-4 mr-1" /> Delete All
+                                </button>
+                            )}
                         </div>
 
                         {error && (
@@ -280,7 +308,7 @@ const Phase2 = () => {
                                 <div className="mx-auto h-16 w-16 text-gray-300 group-hover:text-indigo-400 group-hover:scale-110 transition-all mb-4 bg-white rounded-full flex items-center justify-center shadow-sm">
                                     {activeTab === 'privacy' && <Lock className="h-8 w-8" />}
                                     {activeTab === 'security' && <Shield className="h-8 w-8" />}
-                                    {activeTab === 'rules' && <FileText className="h-8 w-8" />}
+                                    {(activeTab === 'complianceRules' || activeTab === 'bestPracticeRules') && <FileText className="h-8 w-8" />}
                                 </div>
                                 <h3 className="text-lg font-bold text-gray-900">No items yet</h3>
                                 <p className="text-gray-500 mt-1 mb-6 max-w-xs mx-auto">Get started by adding your first goal manually or importing from a file.</p>
@@ -301,13 +329,14 @@ const Phase2 = () => {
                                         </div>
 
                                         <div className="grid gap-5">
-                                            {activeTab === 'rules' ? (
+                                            {(activeTab === 'complianceRules' || activeTab === 'bestPracticeRules') ? (
                                                 <>
                                                     <div className="grid grid-cols-12 gap-4">
                                                         <div className="col-span-3 sm:col-span-2"><label className="block text-xs font-bold text-indigo-700 mb-1">ID</label><input value={editForm.id} onChange={e => setEditForm({ ...editForm, id: e.target.value })} className="w-full text-sm border-gray-300 rounded-md focus:ring-indigo-500 focus:border-indigo-500 p-2.5 shadow-sm" placeholder="RULE-01" autoFocus /></div>
-                                                        <div className="col-span-9 sm:col-span-10"><label className="block text-xs font-bold text-indigo-700 mb-1">Statement</label><input value={editForm.statement} onChange={e => setEditForm({ ...editForm, statement: e.target.value })} className="w-full text-sm border-gray-300 rounded-md focus:ring-indigo-500 focus:border-indigo-500 p-2.5 shadow-sm" /></div>
+                                                        <div className="col-span-9 sm:col-span-10"><label className="block text-xs font-bold text-indigo-700 mb-1">Title</label><input value={editForm.title || ''} onChange={e => setEditForm({ ...editForm, title: e.target.value })} className="w-full text-sm border-gray-300 rounded-md focus:ring-indigo-500 focus:border-indigo-500 p-2.5 shadow-sm" placeholder="E.g., User-Initiated Deletion Logic" /></div>
                                                     </div>
-                                                    <div className="grid grid-cols-2 gap-4">
+                                                    <div><label className="block text-xs font-bold text-indigo-700 mb-1">Statement / Description</label><textarea value={editForm.statement} onChange={e => setEditForm({ ...editForm, statement: e.target.value })} className="w-full text-sm border-gray-300 rounded-md focus:ring-indigo-500 focus:border-indigo-500 p-2.5 shadow-sm" rows={2} placeholder="The detailed rule description..." /></div>
+                                                    <div className="grid grid-cols-3 gap-4">
                                                         <div><label className="block text-xs font-bold text-indigo-700 mb-1">Type</label>
                                                             <select value={editForm.type} onChange={e => setEditForm({ ...editForm, type: e.target.value })} className="w-full text-sm border-gray-300 rounded-md focus:ring-indigo-500 focus:border-indigo-500 p-2.5 shadow-sm bg-white">
                                                                 <option value="Technology">Technology</option>
@@ -315,7 +344,8 @@ const Phase2 = () => {
                                                                 <option value="People">People</option>
                                                             </select>
                                                         </div>
-                                                        <div><label className="block text-xs font-bold text-indigo-700 mb-1">Traceability</label><input value={editForm.traceability} onChange={e => setEditForm({ ...editForm, traceability: e.target.value })} className="w-full text-sm border-gray-300 rounded-md focus:ring-indigo-500 focus:border-indigo-500 p-2.5 shadow-sm" placeholder="Links to goals/compliance" /></div>
+                                                        <div><label className="block text-xs font-bold text-indigo-700 mb-1">Category</label><input value={editForm.category || ''} onChange={e => setEditForm({ ...editForm, category: e.target.value })} className="w-full text-sm border-gray-300 rounded-md focus:ring-indigo-500 focus:border-indigo-500 p-2.5 shadow-sm" placeholder="Architecture, DevOps, etc." /></div>
+                                                        <div><label className="block text-xs font-bold text-indigo-700 mb-1">Traceability</label><input value={editForm.traceability || ''} onChange={e => setEditForm({ ...editForm, traceability: e.target.value })} className="w-full text-sm border-gray-300 rounded-md focus:ring-indigo-500 focus:border-indigo-500 p-2.5 shadow-sm" placeholder="PG-02, SG-01" /></div>
                                                     </div>
                                                 </>
                                             ) : (
@@ -349,13 +379,14 @@ const Phase2 = () => {
                                         {editingId === item.id && !isAdding ? (
                                             <div className="p-5 bg-indigo-50/30 rounded-xl">
                                                 <div className="grid gap-5">
-                                                    {activeTab === 'rules' ? (
+                                                    {(activeTab === 'complianceRules' || activeTab === 'bestPracticeRules') ? (
                                                         <>
                                                             <div className="grid grid-cols-12 gap-4">
                                                                 <div className="col-span-3 sm:col-span-2"><label className="block text-xs font-bold text-gray-500 mb-1">ID</label><input value={editForm.id} onChange={e => setEditForm({ ...editForm, id: e.target.value })} className="w-full text-sm border-gray-300 rounded-md p-2.5 shadow-sm" /></div>
-                                                                <div className="col-span-9 sm:col-span-10"><label className="block text-xs font-bold text-gray-500 mb-1">Statement</label><input value={editForm.statement} onChange={e => setEditForm({ ...editForm, statement: e.target.value })} className="w-full text-sm border-gray-300 rounded-md p-2.5 shadow-sm" /></div>
+                                                                <div className="col-span-9 sm:col-span-10"><label className="block text-xs font-bold text-gray-500 mb-1">Title</label><input value={editForm.title || ''} onChange={e => setEditForm({ ...editForm, title: e.target.value })} className="w-full text-sm border-gray-300 rounded-md p-2.5 shadow-sm" /></div>
                                                             </div>
-                                                            <div className="grid grid-cols-2 gap-4">
+                                                            <div><label className="block text-xs font-bold text-gray-500 mb-1">Statement / Description</label><textarea value={editForm.statement} onChange={e => setEditForm({ ...editForm, statement: e.target.value })} className="w-full text-sm border-gray-300 rounded-md p-2.5 shadow-sm" rows={2} /></div>
+                                                            <div className="grid grid-cols-3 gap-4">
                                                                 <div><label className="block text-xs font-bold text-gray-500 mb-1">Type</label>
                                                                     <select value={editForm.type} onChange={e => setEditForm({ ...editForm, type: e.target.value })} className="w-full text-sm border-gray-300 rounded-md p-2.5 shadow-sm">
                                                                         <option value="Technology">Technology</option>
@@ -363,7 +394,8 @@ const Phase2 = () => {
                                                                         <option value="People">People</option>
                                                                     </select>
                                                                 </div>
-                                                                <div><label className="block text-xs font-bold text-gray-500 mb-1">Traceability</label><input value={editForm.traceability} onChange={e => setEditForm({ ...editForm, traceability: e.target.value })} className="w-full text-sm border-gray-300 rounded-md p-2.5 shadow-sm" /></div>
+                                                                <div><label className="block text-xs font-bold text-gray-500 mb-1">Category</label><input value={editForm.category || ''} onChange={e => setEditForm({ ...editForm, category: e.target.value })} className="w-full text-sm border-gray-300 rounded-md p-2.5 shadow-sm" /></div>
+                                                                <div><label className="block text-xs font-bold text-gray-500 mb-1">Traceability</label><input value={editForm.traceability || ''} onChange={e => setEditForm({ ...editForm, traceability: e.target.value })} className="w-full text-sm border-gray-300 rounded-md p-2.5 shadow-sm" /></div>
                                                             </div>
                                                         </>
                                                     ) : (
@@ -392,7 +424,7 @@ const Phase2 = () => {
                                         ) : (
                                             <div className="p-5 flex justify-between items-start group">
                                                 <div className="flex-1">
-                                                    {activeTab === 'rules' ? (
+                                                    {(activeTab === 'complianceRules' || activeTab === 'bestPracticeRules') ? (
                                                         <div>
                                                             <div className="flex items-center mb-2">
                                                                 <span className="text-xs font-bold bg-gray-100 text-gray-600 px-2 py-1 rounded mr-3 shadow-sm">{item.id}</span>
@@ -400,8 +432,10 @@ const Phase2 = () => {
                                                                     item.type === 'Process' ? 'bg-green-50 text-green-700 border-green-100' :
                                                                         'bg-purple-50 text-purple-700 border-purple-100'
                                                                     }`}>{item.type}</span>
+                                                                {item.category && <span className="text-xs text-gray-500 ml-2">({item.category})</span>}
                                                             </div>
-                                                            <p className="text-gray-800 font-medium mb-1.5 leading-relaxed">{item.statement}</p>
+                                                            {item.title && <h4 className="text-sm font-bold text-gray-900 mb-1">{item.title}</h4>}
+                                                            <p className="text-gray-700 text-sm mb-1.5 leading-relaxed">{item.statement}</p>
                                                             {item.traceability && <p className="text-xs text-gray-400 flex items-center mt-2"><span className="font-semibold text-gray-500 mr-1">Trace:</span> {item.traceability}</p>}
                                                         </div>
                                                     ) : (
@@ -409,18 +443,49 @@ const Phase2 = () => {
                                                             <div className="flex items-center mb-2">
                                                                 <span className="text-xs font-bold bg-gray-100 text-gray-600 px-2 py-1 rounded mr-3 shadow-sm">{item.id}</span>
                                                                 <h4 className="text-base font-bold text-gray-900">{item.goal}</h4>
-                                                                {item.regulatory_basis && <span className="ml-auto text-xs bg-indigo-50 text-indigo-700 px-2 py-0.5 rounded border border-indigo-100 font-medium truncate max-w-[150px]" title={item.regulatory_basis}>{item.regulatory_basis}</span>}
+                                                                {item.regulatory_basis && (
+                                                                    <span
+                                                                        className="ml-auto text-xs bg-indigo-50 text-indigo-700 px-2 py-0.5 rounded border border-indigo-100 font-medium truncate max-w-[150px]"
+                                                                        title={item.regulatory_basis.replace(/<br\s*\/?>/gi, '\n')}
+                                                                    >
+                                                                        {item.regulatory_basis.replace(/<br\s*\/?>/gi, ', ').replace(/\*\*/g, '')}
+                                                                    </span>
+                                                                )}
                                                             </div>
 
                                                             {/* Functional / Description */}
-                                                            {item.description && <p className="text-sm text-gray-600 mb-3 leading-relaxed"><span className="font-semibold text-gray-700">Functional:</span> {item.description}</p>}
+                                                            {item.description && (
+                                                                <div className="text-sm text-gray-600 mb-3 leading-relaxed">
+                                                                    <span className="font-semibold text-gray-700 mr-1">Functional:</span>
+                                                                    <span className="inline-block">
+                                                                        <ReactMarkdown
+                                                                            remarkPlugins={[remarkGfm]}
+                                                                            components={{
+                                                                                p: ({ node, ...props }) => <span {...props} />
+                                                                            }}
+                                                                        >
+                                                                            {item.description.replace(/<br\s*\/?>/gi, '\n')}
+                                                                        </ReactMarkdown>
+                                                                    </span>
+                                                                </div>
+                                                            )}
 
                                                             {/* Rationale / Strategy */}
                                                             {item.rationale && (
                                                                 <div className="mb-3 bg-slate-50 p-2 rounded border border-slate-100">
-                                                                    <p className="text-xs text-slate-600">
-                                                                        <span className="font-bold text-slate-700">Rationale/Strategy:</span> {item.rationale}
-                                                                    </p>
+                                                                    <div className="text-xs text-slate-600">
+                                                                        <span className="font-bold text-slate-700 mr-1">Rationale/Strategy:</span>
+                                                                        <span className="inline-block">
+                                                                            <ReactMarkdown
+                                                                                remarkPlugins={[remarkGfm]}
+                                                                                components={{
+                                                                                    p: ({ node, ...props }) => <span {...props} />
+                                                                                }}
+                                                                            >
+                                                                                {item.rationale.replace(/<br\s*\/?>/gi, '\n')}
+                                                                            </ReactMarkdown>
+                                                                        </span>
+                                                                    </div>
                                                                 </div>
                                                             )}
 
@@ -462,12 +527,51 @@ const Phase2 = () => {
             {/* Traceability Panel */}
             <TraceabilityPanel
                 context={caseData.context}
+                businessGoals={caseData.businessGoals}
                 compliance={caseData.compliance}
                 goals={caseData.goals}
                 rulesCatalog={null}
                 isMinimized={isPanelMinimized}
                 setIsMinimized={setIsPanelMinimized}
             />
+
+            {/* Delete All Confirmation Modal */}
+            {showDeleteAllModal && (
+                <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+                    <div className="bg-white rounded-lg p-6 max-w-md w-full mx-4 shadow-xl">
+                        <div className="flex items-center mb-4">
+                            <AlertCircle className="h-6 w-6 text-red-600 mr-3" />
+                            <h3 className="text-lg font-bold text-gray-900">
+                                Delete All {activeTab === 'privacy' ? 'Privacy Goals' :
+                                    activeTab === 'security' ? 'Security Goals' :
+                                        activeTab === 'complianceRules' ? 'Compliance Rules' : 'Best Practice Rules'}?
+                            </h3>
+                        </div>
+                        <p className="text-gray-600 mb-6">
+                            Are you sure you want to delete all {activeTab === 'privacy' ? 'privacy goals' :
+                                activeTab === 'security' ? 'security goals' :
+                                    activeTab === 'complianceRules' ? 'compliance rules' : 'best practice rules'}?
+                            This action cannot be undone.
+                        </p>
+                        <div className="flex justify-end space-x-3">
+                            <button
+                                onClick={() => setShowDeleteAllModal(false)}
+                                className="px-4 py-2 text-sm font-medium text-gray-700 bg-gray-100 rounded-md hover:bg-gray-200"
+                            >
+                                Cancel
+                            </button>
+                            <button
+                                onClick={() => {
+                                    handleDeleteAllGoals();
+                                }}
+                                className="px-4 py-2 text-sm font-medium text-white bg-red-600 rounded-md hover:bg-red-700"
+                            >
+                                Delete All
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
         </div>
     );
 };

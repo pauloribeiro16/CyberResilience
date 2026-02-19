@@ -14,10 +14,15 @@ const Layout = ({ children }) => {
     const [renameValue, setRenameValue] = useState("");
 
     const fetchProjects = () => {
-        axios.get('http://localhost:3001/api/projects')
+        axios.get('/api/projects')
             .then(res => {
-                if (res.data && res.data.success && Array.isArray(res.data.data)) {
-                    setProjects(res.data.data);
+                if (res.data && res.data.success && Array.isArray(res.data.projects)) {
+                    const { projects, activeProjectId } = res.data;
+                    const projectsWithActive = projects.map(p => ({
+                        ...p,
+                        isActive: p.id === activeProjectId
+                    }));
+                    setProjects(projectsWithActive);
                 } else {
                     console.warn("Invalid projects response:", res.data);
                     setProjects([]);
@@ -30,7 +35,7 @@ const Layout = ({ children }) => {
     };
 
     const fetchActiveData = () => {
-        axios.get('http://localhost:3001/api/case-data')
+        axios.get('/api/case-data')
             .then(res => {
                 if (res.data && res.data.success) setActiveProjectData(res.data.data);
             })
@@ -46,7 +51,7 @@ const Layout = ({ children }) => {
 
     const switchProject = async (id) => {
         try {
-            await axios.post('http://localhost:3001/api/projects/switch', { id });
+            await axios.post('/api/projects/switch', { projectId: id });
             fetchProjects();
             fetchActiveData();
             setIsMenuOpen(false);
@@ -59,7 +64,7 @@ const Layout = ({ children }) => {
     const createProject = async () => {
         if (!newProjectName.trim()) return;
         try {
-            await axios.post('http://localhost:3001/api/projects', { name: newProjectName });
+            await axios.post('/api/projects', { name: newProjectName });
             setNewProjectName("");
             setShowNewInput(false);
             fetchProjects();
@@ -74,7 +79,7 @@ const Layout = ({ children }) => {
     const handleRename = async () => {
         if (!renameValue.trim()) return;
         try {
-            await axios.put('http://localhost:3001/api/projects/rename', { name: renameValue });
+            await axios.put('/api/projects/rename', { name: renameValue });
             setIsRenaming(false);
             fetchProjects();
             fetchActiveData();
@@ -85,7 +90,7 @@ const Layout = ({ children }) => {
 
     const handleSaveProject = async () => {
         try {
-            const res = await axios.get('http://localhost:3001/api/case-data');
+            const res = await axios.get('/api/case-data');
             if (res.data.success) {
                 const projectData = res.data.data;
                 const dataStr = JSON.stringify(projectData, null, 2);

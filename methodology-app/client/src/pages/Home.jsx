@@ -1,9 +1,9 @@
 import { useState, useEffect } from 'react';
 import axios from 'axios';
-import { ArrowRight, Shield, Globe, Users, Lock, FileText, CheckCircle, AlertTriangle, Layers, BarChart3, Database, Scale } from 'lucide-react';
+import { ArrowRight, Shield, Globe, Users, Lock, FileText, CheckCircle, AlertTriangle, Layers, BarChart3, Database, Scale, ZoomIn, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import ReactMarkdown from 'react-markdown';
-
+import plantumlEncoder from 'plantuml-encoder';
 const StatCard = ({ label, value, subtext, icon: Icon, color }) => (
     <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100 flex items-start space-x-4">
         <div className={`p-3 rounded-lg ${color}`}>
@@ -20,9 +20,10 @@ const StatCard = ({ label, value, subtext, icon: Icon, color }) => (
 const Home = () => {
     const [data, setData] = useState({ progress: {}, stats: {} });
     const [loading, setLoading] = useState(true);
+    const [showLightbox, setShowLightbox] = useState(false);
 
     useEffect(() => {
-        axios.get('http://localhost:3001/api/case-data')
+        axios.get('/api/case-data')
             .then(res => {
                 if (res.data.success) setData(res.data.data);
             })
@@ -34,6 +35,119 @@ const Home = () => {
     const profile = stats?.regulatoryProfile || { applicable: [], criticality: {} };
 
     if (loading) return <div className="p-8 text-center text-gray-500">Loading Dashboard...</div>;
+
+
+
+    // New PlantUML Diagram
+    const diagramCode = `@startuml
+skinparam shadowing false
+skinparam monochrome true
+skinparam responseMessageBelowArrow true
+skinparam maxMessageSize 160
+skinparam ParticipantPadding 20
+skinparam BoxPadding 10
+
+title The Secure-by-Design Risk Framework
+
+participant "Phase 1:\\nContext" as P1
+participant "Phase 2:\\nGoals & Rules" as P2
+
+box "Phase 3: Adaptive Refinement Tracks" #White
+    participant "Technology" as Tech
+    participant "Process" as Proc
+    participant "People" as Ppl
+    participant "Traceability" as Matrix
+    participant "Risk Process" as Risk
+end box
+
+participant "Phase 4:\\nIntegration" as P4
+
+== Phase 1: Context Establishment ==
+P1 -> P1 : 1. Define Company Context
+P1 -> P1 : 2. Define Compliance Context
+P1 -> P2 : 3. Context Established
+
+== Phase 2: Goal Definition ==
+P2 -> P2 : 1. Define Privacy Goals
+P2 -> P2 : 2. Define Security Goals
+P2 -> P2 : 3. Build Rules Catalog
+P2 -> Tech : 4. Input Technical Requirements
+P2 -> Proc : 5. Input Policy Requirements
+P2 -> Ppl : 6. Input Cultural Requirements
+
+== Phase 3: Iterative Risk-Based Refinement ==
+loop Until Risk is Accepted
+
+
+    par Traks
+
+
+        group Technology 
+            Tech -> Tech : 1. Compliance Analysis (vs Tech Rules)
+            Tech -> Tech : 2. Define Security Measures (Nodes)
+            Tech -> Tech : 3. Functional Decomposition
+            Tech -> Matrix : 4. Functional Tree Struture
+        end
+        group Process Track 
+            Proc -> Proc : 1. Identify Operational Gaps\\n(Missing Workflows/Policies?)
+            Proc -> Proc : 2. Classify Gap Type\\n(Procedure, Policy, Contract, Checklist?)
+            Proc -> Proc : 3. Compliance Analysis\\n(Validate vs Proc Rules)
+            Proc -> Proc : 4. Define Artifact\\n(Create Flowchart/Doc)
+            
+            opt Cross-Track Signal
+                Proc -> Tech : 5. Request Tech Enabler\\n(e.g., "Need Logs for Incident Rep")
+            end
+            
+            Proc -> Matrix : 6. Output: Procedures & Policies
+        end
+
+
+        group People
+            Ppl -> Ppl : 1. Assess Human Capability
+            Ppl -> Ppl : 2. Classify (Training/Role?)
+            Ppl -> Ppl : 3. Define Governance Measure
+
+            opt Signal: Need Process Support
+                Ppl -> Proc : 4. Request (e.g., Scheduling)
+            end
+
+            Ppl -> Matrix : 5. Output: Training/RACI Pack
+        end
+    end
+
+    group Integration & Risk Analysis
+        Matrix -> Matrix : 1. Assemble Composite Security Measure
+        Matrix -> Risk : 2. Submit Integrated Model
+        Risk -> Risk : 3. Risk Assessment
+        Risk -> Risk : 4. Risk Analysis
+    end
+    
+    alt Risk > Tolerance
+    group Mitigation Distribution
+        Risk -> Matrix : 1. New Requirements
+        Matrix -> Tech : 2. Update Tech Controls
+        Matrix -> Proc : 3. Update Procedures
+        Matrix -> Ppl : 4. Update Roles/Training
+    end
+    else Risk Accepted
+        Risk -> P4 : [Trigger Phase 4]
+    end
+
+end
+
+== Phase 4: Finalization ==
+P4 -> P4 : 1. Integrate with 4SRS
+note right of P4
+  **Final Output Triad:**
+  1. Validated Architecture
+  2. Operational Procedures
+  3. Governance/Training Pack
+  (Ready for 4SRS Integration)
+end note
+
+@enduml`;
+
+    const diagramUrl = `http://www.plantuml.com/plantuml/svg/${plantumlEncoder.encode(diagramCode)}`;
 
     return (
         <div className="space-y-8">
@@ -80,69 +194,51 @@ const Home = () => {
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-                {/* Visual Regulatory Profile */}
-                <div className="lg:col-span-2 bg-white p-6 rounded-xl shadow-sm border border-gray-100">
-                    <h3 className="text-lg font-bold text-gray-900 mb-6 flex items-center">
-                        <Scale className="h-5 w-5 mr-2 text-indigo-600" /> Regulatory Profile
+                {/* Process Model Diagram */}
+                <div className="lg:col-span-2 bg-white p-6 rounded-xl shadow-sm border border-gray-100 flex flex-col">
+                    <h3 className="text-lg font-bold text-gray-900 mb-6 flex items-center justify-between">
+                        <div className="flex items-center">
+                            <Scale className="h-5 w-5 mr-2 text-indigo-600" /> Process Risk-Based Model
+                        </div>
+                        <button
+                            onClick={() => setShowLightbox(true)}
+                            className="text-xs flex items-center text-indigo-600 hover:text-indigo-800 bg-indigo-50 px-2 py-1 rounded"
+                        >
+                            <ZoomIn className="h-3 w-3 mr-1" /> Zoom
+                        </button>
                     </h3>
-
-                    {profile.applicable.length > 0 ? (
-                        <div className="space-y-6">
-                            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
-                                {profile.applicable.slice(0, 8).map((reg, idx) => (
-                                    <div key={idx} className="bg-indigo-50 text-indigo-700 px-3 py-2 rounded-lg text-sm font-semibold text-center border border-indigo-100 truncate flex items-center justify-center">
-                                        <span className="truncate"><ReactMarkdown allowedElements={['p', 'strong', 'em', 'span']} unwrapDisallowed={true}>{reg}</ReactMarkdown></span>
-                                    </div>
-                                ))}
-                                {profile.applicable.length > 8 && (
-                                    <div className="bg-gray-50 text-gray-500 px-3 py-2 rounded-lg text-sm text-center border border-gray-100">
-                                        +{profile.applicable.length - 8} more
-                                    </div>
-                                )}
-                            </div>
-
-                            <div className="bg-white border rounded-xl p-4">
-                                <h4 className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-4">Severity Breakdown</h4>
-                                <div className="space-y-4">
-                                    {/* Critical Bar */}
-                                    <div>
-                                        <div className="flex justify-between text-sm mb-1">
-                                            <span className="font-medium text-red-600">Critical</span>
-                                            <span className="text-gray-500">{profile.criticality?.Critical || 0}</span>
-                                        </div>
-                                        <div className="h-2 bg-gray-100 rounded-full overflow-hidden">
-                                            <div className="h-full bg-red-500 rounded-full" style={{ width: `${Math.min(100, (profile.criticality?.Critical || 0) * 10)}%` }}></div>
-                                        </div>
-                                    </div>
-                                    {/* High Bar */}
-                                    <div>
-                                        <div className="flex justify-between text-sm mb-1">
-                                            <span className="font-medium text-orange-600">High</span>
-                                            <span className="text-gray-500">{profile.criticality?.High || 0}</span>
-                                        </div>
-                                        <div className="h-2 bg-gray-100 rounded-full overflow-hidden">
-                                            <div className="h-full bg-orange-500 rounded-full" style={{ width: `${Math.min(100, (profile.criticality?.High || 0) * 10)}%` }}></div>
-                                        </div>
-                                    </div>
-                                    {/* Medium Bar */}
-                                    <div>
-                                        <div className="flex justify-between text-sm mb-1">
-                                            <span className="font-medium text-yellow-600">Medium</span>
-                                            <span className="text-gray-500">{profile.criticality?.Medium || 0}</span>
-                                        </div>
-                                        <div className="h-2 bg-gray-100 rounded-full overflow-hidden">
-                                            <div className="h-full bg-yellow-400 rounded-full" style={{ width: `${Math.min(100, (profile.criticality?.Medium || 0) * 10)}%` }}></div>
-                                        </div>
-                                    </div>
-                                </div>
+                    <div className="flex justify-center overflow-hidden flex-grow relative group cursor-pointer" onClick={() => setShowLightbox(true)}>
+                        <img
+                            src={diagramUrl}
+                            alt="Process Risk-Based Model Diagram"
+                            className="max-w-full max-h-[500px] rounded shadow-sm border border-gray-100 p-2 object-contain hover:shadow-md transition-shadow"
+                        />
+                        <div className="absolute inset-0 bg-black/5 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+                            <div className="bg-white/90 p-2 rounded-full shadow-lg text-gray-700">
+                                <ZoomIn className="h-6 w-6" />
                             </div>
                         </div>
-                    ) : (
-                        <div className="text-center py-10 text-gray-400">
-                            No applicable regulations identified yet. Complete Phase 1.
-                        </div>
-                    )}
+                    </div>
                 </div>
+
+                {/* Lightbox Modal */}
+                {showLightbox && (
+                    <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-8 backdrop-blur-sm" onClick={() => setShowLightbox(false)}>
+                        <button
+                            className="absolute top-4 right-4 bg-white/10 text-white p-2 rounded-full hover:bg-white/20 transition-colors"
+                            onClick={() => setShowLightbox(false)}
+                        >
+                            <X className="h-8 w-8" />
+                        </button>
+                        <div className="bg-white p-4 rounded-xl max-w-full max-h-full overflow-auto shadow-2xl" onClick={e => e.stopPropagation()}>
+                            <img
+                                src={diagramUrl}
+                                alt="Process Risk-Based Model Diagram Full"
+                                className="max-w-none transform scale-100" // Could add pan/zoom lib if needed, for now native scroll
+                            />
+                        </div>
+                    </div>
+                )}
 
                 {/* Workflow Status */}
                 <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100">

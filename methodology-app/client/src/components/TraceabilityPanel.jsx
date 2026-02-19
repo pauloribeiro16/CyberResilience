@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { Shield, FileText, Globe, Scale, Lock, ChevronRight, ChevronLeft } from 'lucide-react';
+import { Shield, FileText, Globe, Scale, Lock, ChevronRight, ChevronLeft, Briefcase } from 'lucide-react';
 
-const TraceabilityPanel = ({ context, compliance, goals, rulesCatalog, isMinimized, setIsMinimized }) => {
+const TraceabilityPanel = ({ context, businessGoals, compliance, goals, rulesCatalog, isMinimized, setIsMinimized }) => {
     // Helper to strip markdown formatting
     const stripMarkdown = (text) => {
         if (!text) return '';
@@ -58,7 +58,21 @@ const TraceabilityPanel = ({ context, compliance, goals, rulesCatalog, isMinimiz
         });
 
         applicableCompliance.forEach(item => {
-            const cleanName = (item.framework || '').replace(/\*\*/g, '').replace(/\*/g, '').replace(/\n/g, ' ').trim();
+            let cleanName = (item.framework || '')
+                .replace(/\*\*/g, '')
+                .replace(/\*/g, '')
+                .replace(/<br\s*\/?>/gi, ' ') // Replace <br> with space
+                .replace(/\n/g, ' ')
+                .replace(/#{1,6}\s/g, '') // Headers
+                .replace(/^\s*[-*+]\s/gm, '') // List markers
+                .trim();
+
+            // Allow parenthesis content (e.g. ISO 27001 (2022)) but maybe shorten if too long?
+            // For now, just clean.
+            // Remove everything in parenthesis for cleaner display? 
+            // Often "GDPR (General Data...)" -> "GDPR"
+            // cleanName = cleanName.split('(')[0].trim();
+
             if (cleanName && !frameworks.includes(cleanName)) {
                 frameworks.push(cleanName);
             }
@@ -96,17 +110,8 @@ const TraceabilityPanel = ({ context, compliance, goals, rulesCatalog, isMinimiz
     };
 
     // Count rules by type - handle Array or String
+    // Count rules by type - handle Array or String
     const getRulesSummary = () => {
-        // Try goals.rules array first (Preferred)
-        let rulesData = goals?.rules;
-
-        // Fallback to rulesCatalog prop if goals.rules is empty/undefined and rulesCatalog is provided
-        if ((!rulesData || rulesData.length === 0) && rulesCatalog) {
-            rulesData = rulesCatalog;
-        }
-
-        if (!rulesData) return null;
-
         const counts = {
             Technology: 0,
             Process: 0,
@@ -114,10 +119,49 @@ const TraceabilityPanel = ({ context, compliance, goals, rulesCatalog, isMinimiz
             total: 0
         };
 
+        let allRules = [];
+
+        // 1. Check Legacy 'rules' or 'rulesCatalog'
+        let legacyRules = goals?.rules;
+        if ((!legacyRules || legacyRules.length === 0) && rulesCatalog) {
+            legacyRules = rulesCatalog;
+        }
+
+        // 2. Add Legacy Rules if array
+        if (Array.isArray(legacyRules)) {
+            allRules = [...allRules, ...legacyRules];
+        }
+
+        // 3. Add New Structure Rules (complianceRules + bestPracticeRules)
+        if (goals) {
+            if (goals.complianceRules && Array.isArray(goals.complianceRules)) {
+                allRules = [...allRules, ...goals.complianceRules];
+            }
+            if (goals.bestPracticeRules && Array.isArray(goals.bestPracticeRules)) {
+                allRules = [...allRules, ...goals.bestPracticeRules];
+            }
+        }
+
+        // If we still have no rules, try checking if legacyRules was a string (old Markdown format)
+        if (allRules.length === 0 && typeof legacyRules === 'string') {
+            // Handle String (Legacy Markdown)
+            const lines = legacyRules.split('\n');
+            const ruleRows = lines.filter(line => line.includes('RULE-') && line.includes('|'));
+            // ... parsing logic for string ...
+            // For simplicity, let's just return the counts directly here if we match string format
+            // But to keep code clean, let's do the string parsing block below if allRules is empty.
+        }
+
+        const rulesToProcess = allRules;
+
+        if (rulesToProcess.length === 0 && (!legacyRules || typeof legacyRules !== 'string')) {
+            return null;
+        }
+
         // Handle Array (Phase 2 Refactor)
-        if (Array.isArray(rulesData)) {
-            counts.total = rulesData.length;
-            rulesData.forEach(rule => {
+        if (Array.isArray(rulesToProcess)) {
+            counts.total = rulesToProcess.length;
+            rulesToProcess.forEach(rule => {
                 const type = (rule.type || '').toLowerCase();
                 if (type.includes('technolog')) counts.Technology++;
                 else if (type.includes('process')) counts.Process++;
@@ -127,8 +171,8 @@ const TraceabilityPanel = ({ context, compliance, goals, rulesCatalog, isMinimiz
         }
 
         // Handle String (Legacy)
-        if (typeof rulesData === 'string') {
-            const lines = rulesData.split('\n');
+        if (typeof legacyRules === 'string') {
+            const lines = legacyRules.split('\n');
             const ruleRows = lines.filter(line => {
                 return line.includes('RULE-') && line.includes('|');
             });
@@ -208,6 +252,37 @@ const TraceabilityPanel = ({ context, compliance, goals, rulesCatalog, isMinimiz
                             </div>
                         ) : (
                             <p className="text-xs text-slate-400 italic">No context defined.</p>
+                        )}
+                    </div>
+
+                    {/* Business Goals Summary */}
+                    <div className="mb-4 flex-shrink-0">
+                        <div className="flex items-center space-x-2 mb-2 text-amber-700">
+                            <Briefcase className="h-4 w-4" />
+                            <h4 className="font-semibold text-sm">Business Goals</h4>
+                        </div>
+                        {businessGoals && businessGoals.length > 0 ? (
+                            <div className="space-y-2">
+                                <p className="text-xs text-slate-600 font-medium">
+                                    {businessGoals.length} goals defined
+                                </p>
+                                <div className="bg-white p-2 rounded border border-slate-200">
+                                    <ul className="list-disc list-inside text-xs text-slate-600 space-y-1">
+                                        {businessGoals.slice(0, 3).map((bg, idx) => (
+                                            <li key={idx} className="truncate" title={bg.goal}>
+                                                {stripMarkdown(bg.goal)}
+                                            </li>
+                                        ))}
+                                    </ul>
+                                    {businessGoals.length > 3 && (
+                                        <p className="text-xs text-slate-400 mt-1 pl-3">
+                                            + {businessGoals.length - 3} more...
+                                        </p>
+                                    )}
+                                </div>
+                            </div>
+                        ) : (
+                            <p className="text-xs text-slate-400 italic">No business goals.</p>
                         )}
                     </div>
 
@@ -319,6 +394,7 @@ const TraceabilityPanel = ({ context, compliance, goals, rulesCatalog, isMinimiz
             {isMinimized && (
                 <div className="flex flex-col items-center space-y-4 mt-4">
                     <Globe className="h-5 w-5 text-indigo-600" title="Company Context" />
+                    <Briefcase className="h-5 w-5 text-amber-600" title="Business Goals" />
                     <Scale className="h-5 w-5 text-indigo-600" title="Compliance Context" />
                     <Shield className="h-5 w-5 text-purple-600" title="Security Goals" />
                     <FileText className="h-5 w-5 text-blue-600" title="Rules Catalog" />

@@ -1,5 +1,8 @@
 #!/bin/bash
 # Start the backend server in the background
+export NVM_DIR="$HOME/.nvm"
+[ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh"  # This loads nvm
+
 echo "Starting Backend Server..."
 cd server
 npm install # Ensure dependencies are installed

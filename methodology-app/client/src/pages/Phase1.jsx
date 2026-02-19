@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import axios from 'axios';
-import { Upload, FileText, Check, AlertCircle, Edit2, Save, X, Scale, Building2, ClipboardList, PenTool } from 'lucide-react';
+import { Upload, FileText, Check, AlertCircle, Edit2, Save, X, Scale, Building2, ClipboardList, PenTool, Trash2, Briefcase } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -29,6 +29,8 @@ const Phase1 = () => {
     const [complianceFile, setComplianceFile] = useState(null);
     const [complianceLoading, setComplianceLoading] = useState(false);
     const [complianceError, setComplianceError] = useState(null);
+    const [showDeleteContextModal, setShowDeleteContextModal] = useState(false);
+    const [showDeleteComplianceModal, setShowDeleteComplianceModal] = useState(false);
 
     // Standard Questions for Questionnaire Mode
     const standardQuestions = [
@@ -46,7 +48,7 @@ const Phase1 = () => {
     ];
 
     useEffect(() => {
-        axios.get('http://localhost:3001/api/case-data')
+        axios.get('/api/case-data')
             .then(res => {
                 if (res.data.success) {
                     setContextData(res.data.data.context || []);
@@ -63,20 +65,31 @@ const Phase1 = () => {
                         }));
                         setQuestionnaireData(init);
                     }
+
+                    if (res.data.data.businessGoals && res.data.data.businessGoals.length > 0) {
+                        setBusinessGoals(res.data.data.businessGoals);
+                    } else {
+                        setBusinessGoals([
+                            { id: "BG-01", goal: "Maintain uninterrupted SaaS service availability to retain B2B clients", source: "Q5 (Non-critical but revenue-dependent)" },
+                            { id: "BG-02", goal: "Achieve and sustain regulatory compliance to operate in the EU market", source: "Q1 (GDPR jurisdiction)" },
+                            { id: "BG-03", goal: "Protect client data to preserve commercial trust and contractual standing", source: "Q10 (Hybrid Controller/Processor role)" },
+                            { id: "BG-04", goal: "Ship product fast without introducing compliance debt", source: "Strategic posture (\"Speed to Market\")" }
+                        ]);
+                    }
                 }
             })
             .catch(err => console.error(err));
     }, []);
 
-    // --- Company Handlers ---
     const handleCompanyUpload = async () => {
         if (!companyFile) return;
         const formData = new FormData();
         formData.append('file', companyFile);
+        formData.append('type', 'company'); // Add type parameter
 
         setCompanyLoading(true);
         try {
-            const response = await axios.post('http://localhost:3001/api/parse-context', formData, {
+            const response = await axios.post('/api/save-context', formData, {
                 headers: { 'Content-Type': 'multipart/form-data' }
             });
             setContextData(response.data.data);
@@ -93,7 +106,7 @@ const Phase1 = () => {
 
     const handleQuestionnaireSave = async () => {
         try {
-            await axios.post('http://localhost:3001/api/save-context-data', {
+            await axios.post('/api/save-context-data', {
                 data: questionnaireData
             });
             setContextData(questionnaireData);
@@ -112,7 +125,7 @@ const Phase1 = () => {
 
     const saveEdit = async (id) => {
         try {
-            await axios.post('http://localhost:3001/api/update-context', {
+            await axios.post('/api/update-context', {
                 id,
                 answer: editForm.answer,
                 implication: editForm.implication
@@ -128,7 +141,7 @@ const Phase1 = () => {
 
     const saveComplianceEdit = async (idx) => {
         try {
-            await axios.post('http://localhost:3001/api/update-compliance', {
+            await axios.post('/api/update-compliance', {
                 index: idx,
                 item: editForm
             });
@@ -140,15 +153,15 @@ const Phase1 = () => {
         }
     };
 
-    // --- Compliance Handlers ---
     const handleComplianceUpload = async () => {
         if (!complianceFile) return;
         const formData = new FormData();
         formData.append('file', complianceFile);
+        formData.append('type', 'compliance'); // Add type parameter
 
         setComplianceLoading(true);
         try {
-            const response = await axios.post('http://localhost:3001/api/parse-compliance', formData, {
+            const response = await axios.post('/api/save-context', formData, {
                 headers: { 'Content-Type': 'multipart/form-data' }
             });
             setComplianceData(response.data.data);
@@ -161,6 +174,51 @@ const Phase1 = () => {
         }
     };
 
+    const handleDeleteContext = async () => {
+        try {
+            await axios.post('/api/delete-context');
+            window.location.reload();
+        } catch (err) {
+            console.error(err);
+            alert('Failed to delete company context');
+        }
+    };
+
+    const handleDeleteCompliance = async () => {
+        try {
+            await axios.post('/api/delete-compliance');
+            window.location.reload();
+        } catch (err) {
+            console.error(err);
+            alert('Failed to delete compliance context');
+        }
+    };
+
+
+    // Business Goals
+    const [businessGoals, setBusinessGoals] = useState([]);
+
+    const saveBusinessGoalEdit = async (idx) => {
+        const newData = [...businessGoals];
+        newData[idx] = editForm;
+
+        try {
+            await axios.post('/api/save-business-goals', { goals: newData });
+            setBusinessGoals(newData);
+            setEditingId(null);
+        } catch (err) {
+            console.error("Failed to save business goal", err);
+        }
+    };
+
+    const handleSaveAllBusinessGoals = async () => {
+        try {
+            await axios.post('/api/save-business-goals', { goals: businessGoals });
+            alert("Business Goals Saved");
+        } catch (err) {
+            console.error("Failed to save business goals", err);
+        }
+    }
 
     // Group Company Data by Category
     const groupedCompanyData = contextData.reduce((acc, item) => {
@@ -183,6 +241,12 @@ const Phase1 = () => {
                         className={`flex items-center px-4 py-2 rounded-lg text-sm font-medium border ${activeSection === 'company' ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'}`}
                     >
                         <Building2 className="h-4 w-4 mr-2" /> Company Context
+                    </button>
+                    <button
+                        onClick={() => setActiveSection('business')}
+                        className={`flex items-center px-4 py-2 rounded-lg text-sm font-medium border ${activeSection === 'business' ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'}`}
+                    >
+                        <Briefcase className="h-4 w-4 mr-2" /> Business Goals
                     </button>
                     <button
                         onClick={() => setActiveSection('compliance')}
@@ -231,9 +295,14 @@ const Phase1 = () => {
                                 <div className="space-y-6">
                                     <div className="flex justify-between items-center bg-gray-50 p-4 rounded-lg">
                                         <p className="text-sm text-gray-600">Company context established with <strong>{contextData.length} items</strong>.</p>
-                                        <button onClick={() => setCompanyMode('questionnaire')} className="text-sm text-indigo-600 font-medium hover:underline flex items-center">
-                                            <PenTool className="h-4 w-4 mr-1" /> Edit via Questionnaire
-                                        </button>
+                                        <div className="flex space-x-3">
+                                            <button onClick={() => setCompanyMode('questionnaire')} className="text-sm text-indigo-600 font-medium hover:underline flex items-center">
+                                                <PenTool className="h-4 w-4 mr-1" /> Edit via Questionnaire
+                                            </button>
+                                            <button onClick={() => setShowDeleteContextModal(true)} className="text-sm text-red-600 font-medium hover:underline flex items-center">
+                                                <Trash2 className="h-4 w-4 mr-1" /> Delete All
+                                            </button>
+                                        </div>
                                     </div>
 
                                     {Object.entries(groupedCompanyData).map(([category, items]) => (
@@ -256,8 +325,8 @@ const Phase1 = () => {
                                                             </div>
                                                         ) : (
                                                             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                                                <div className="text-sm text-gray-600 bg-white p-3 rounded border border-gray-200 min-h-[60px]"><span className="font-bold block text-xs text-gray-400 mb-1">ANSWER</span><div className="prose prose-sm"><ReactMarkdown remarkPlugins={[remarkGfm]}>{item.answer || "_No answer provided_"}</ReactMarkdown></div></div>
-                                                                <div className="text-sm text-indigo-800 bg-indigo-50 p-3 rounded border border-indigo-100 min-h-[60px]"><span className="font-bold block text-xs text-indigo-400 mb-1">IMPLICATION</span><div className="prose prose-sm"><ReactMarkdown remarkPlugins={[remarkGfm]}>{item.implication || "_No implication identified_"}</ReactMarkdown></div></div>
+                                                                <div className="text-sm text-gray-600 bg-white p-3 rounded border border-gray-200 min-h-[60px]"><span className="font-bold block text-xs text-gray-400 mb-1">ANSWER</span><div className="prose prose-sm"><ReactMarkdown remarkPlugins={[remarkGfm]}>{(item.answer || "_No answer provided_").replace(/<br\s*\/?>/gi, '\n')}</ReactMarkdown></div></div>
+                                                                <div className="text-sm text-indigo-800 bg-indigo-50 p-3 rounded border border-indigo-100 min-h-[60px]"><span className="font-bold block text-xs text-indigo-400 mb-1">IMPLICATION</span><div className="prose prose-sm"><ReactMarkdown remarkPlugins={[remarkGfm]}>{(item.implication || "_No implication identified_").replace(/<br\s*\/?>/gi, '\n')}</ReactMarkdown></div></div>
                                                             </div>
                                                         )}
                                                     </div>
@@ -349,6 +418,85 @@ const Phase1 = () => {
                 </div>
             )}
 
+
+            {/* --- BUSINESS GOALS SECTION --- */}
+            {activeSection === 'business' && (
+                <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-6">
+                    <div className="flex justify-between items-center mb-6">
+                        <div>
+                            <h3 className="text-xl font-bold flex items-center"><Briefcase className="h-6 w-6 mr-2 text-indigo-600" /> Business Goals</h3>
+                            <p className="text-gray-500 text-sm">Define high-level business objectives derived from company context.</p>
+                        </div>
+                        <button onClick={handleSaveAllBusinessGoals} className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 shadow-sm font-medium flex items-center">
+                            <Save className="h-4 w-4 mr-2" /> Save All Goals
+                        </button>
+                    </div>
+
+                    <div className="overflow-x-auto">
+                        <table className="min-w-full divide-y divide-gray-200">
+                            <thead className="bg-gray-50">
+                                <tr>
+                                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider w-24">BG ID</th>
+                                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Business Goal</th>
+                                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Derived From</th>
+                                    <th className="px-6 py-3 text-right">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody className="bg-white divide-y divide-gray-200">
+                                {businessGoals.map((row, idx) => (
+                                    <tr key={idx}>
+                                        <td className="px-6 py-4 whitespace-nowrap text-sm font-bold text-indigo-700">
+                                            {editingId === `bg-${idx}` ? (
+                                                <input type="text" value={editForm.id} onChange={e => setEditForm({ ...editForm, id: e.target.value })} className="border rounded p-1 w-full" />
+                                            ) : row.id}
+                                        </td>
+                                        <td className="px-6 py-4 text-sm text-gray-900">
+                                            {editingId === `bg-${idx}` ? (
+                                                <textarea value={editForm.goal} onChange={e => setEditForm({ ...editForm, goal: e.target.value })} className="border rounded p-1 w-full" rows={2} />
+                                            ) : row.goal}
+                                        </td>
+                                        <td className="px-6 py-4 text-sm text-gray-500">
+                                            {editingId === `bg-${idx}` ? (
+                                                <input type="text" value={editForm.source} onChange={e => setEditForm({ ...editForm, source: e.target.value })} className="border rounded p-1 w-full" />
+                                            ) : <span className="italic">{row.source}</span>}
+                                        </td>
+                                        <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
+                                            {editingId === `bg-${idx}` ? (
+                                                <div className="flex justify-end space-x-2">
+                                                    <button onClick={() => saveBusinessGoalEdit(idx)} className="text-green-600 hover:text-green-900"><Save className="h-4 w-4" /></button>
+                                                    <button onClick={() => setEditingId(null)} className="text-gray-400 hover:text-gray-600"><X className="h-4 w-4" /></button>
+                                                </div>
+                                            ) : (
+                                                <div className="flex justify-end space-x-2">
+                                                    <button onClick={() => { setEditingId(`bg-${idx}`); setEditForm(row); }} className="text-indigo-600 hover:text-indigo-900"><Edit2 className="h-4 w-4" /></button>
+                                                    <button onClick={() => {
+                                                        const newData = businessGoals.filter((_, i) => i !== idx);
+                                                        setBusinessGoals(newData);
+                                                        // Auto-save delete for simplicity or requiring manual save? Let's auto-save or let user click save all.
+                                                        // Actually let's just update local state and let them click save all or save individual edit.
+                                                        // Better UX: update local state only.
+                                                    }} className="text-red-400 hover:text-red-600"><Trash2 className="h-4 w-4" /></button>
+                                                </div>
+                                            )}
+                                        </td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
+                    <div className="mt-4">
+                        <button onClick={() => {
+                            const newIdx = businessGoals.length;
+                            setBusinessGoals([...businessGoals, { id: `BG-0${newIdx + 1}`, goal: "", source: "" }]);
+                            setEditForm({ id: `BG-0${newIdx + 1}`, goal: "", source: "" });
+                            setEditingId(`bg-${newIdx}`);
+                        }} className="text-sm text-indigo-600 font-medium hover:underline flex items-center">
+                            + Add Business Goal
+                        </button>
+                    </div>
+                </div>
+            )}
+
             {/* --- COMPLIANCE CONTEXT SECTION --- */}
             {activeSection === 'compliance' && (
                 <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-6">
@@ -376,52 +524,59 @@ const Phase1 = () => {
                             </div>
                         </div>
                     ) : (
-                        <div className="overflow-x-auto">
-                            <table className="min-w-full divide-y divide-gray-200">
-                                <thead className="bg-gray-50">
-                                    <tr>
-                                        <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider w-10">Act</th>
-                                        <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Framework</th>
-                                        <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Applicability</th>
-                                        <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Classification</th>
-                                        <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Rationale</th>
-                                        <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Implication</th>
-                                    </tr>
-                                </thead>
-                                <tbody className="bg-white divide-y divide-gray-200">
-                                    {complianceData.map((row, idx) => (
-                                        <tr key={idx}>
-                                            <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                                                {editingId === `comp-${idx}` ? (
-                                                    <div className="flex flex-col space-y-1">
-                                                        <button onClick={() => saveComplianceEdit(idx)} className="text-green-600 hover:text-green-800"><Save className="h-4 w-4" /></button>
-                                                        <button onClick={() => setEditingId(null)} className="text-gray-400 hover:text-gray-600"><X className="h-4 w-4" /></button>
-                                                    </div>
-                                                ) : (
-                                                    <button onClick={() => { setEditingId(`comp-${idx}`); setEditForm(row); }} className="text-gray-400 hover:text-indigo-600"><Edit2 className="h-4 w-4" /></button>
-                                                )}
-                                            </td>
-                                            {editingId === `comp-${idx}` ? (
-                                                <>
-                                                    <td className="p-2"><textarea value={editForm.framework} onChange={e => setEditForm({ ...editForm, framework: e.target.value })} className="w-full text-xs border rounded p-1" rows={3} /></td>
-                                                    <td className="p-2"><textarea value={editForm.applicability} onChange={e => setEditForm({ ...editForm, applicability: e.target.value })} className="w-full text-xs border rounded p-1" rows={3} /></td>
-                                                    <td className="p-2"><textarea value={editForm.classification} onChange={e => setEditForm({ ...editForm, classification: e.target.value })} className="w-full text-xs border rounded p-1" rows={3} /></td>
-                                                    <td className="p-2"><textarea value={editForm.drivers} onChange={e => setEditForm({ ...editForm, drivers: e.target.value })} className="w-full text-xs border rounded p-1" rows={4} /></td>
-                                                    <td className="p-2"><textarea value={editForm.implication} onChange={e => setEditForm({ ...editForm, implication: e.target.value })} className="w-full text-xs border rounded p-1" rows={4} /></td>
-                                                </>
-                                            ) : (
-                                                <>
-                                                    <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900"><div className="prose prose-sm"><ReactMarkdown remarkPlugins={[remarkGfm]}>{row.framework}</ReactMarkdown></div></td>
-                                                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500"><div className="prose prose-sm"><ReactMarkdown remarkPlugins={[remarkGfm]}>{row.applicability}</ReactMarkdown></div></td>
-                                                    <td className="px-6 py-4 text-sm text-gray-500"><div className="prose prose-sm"><ReactMarkdown remarkPlugins={[remarkGfm]}>{row.classification}</ReactMarkdown></div></td>
-                                                    <td className="px-6 py-4 text-sm text-gray-500 w-1/4"><div className="prose prose-sm"><ReactMarkdown remarkPlugins={[remarkGfm]}>{row.drivers}</ReactMarkdown></div></td>
-                                                    <td className="px-6 py-4 text-sm text-gray-500 w-1/4"><div className="prose prose-sm"><ReactMarkdown remarkPlugins={[remarkGfm]}>{row.implication}</ReactMarkdown></div></td>
-                                                </>
-                                            )}
+                        <div className="space-y-4">
+                            <div className="flex justify-end">
+                                <button onClick={() => setShowDeleteComplianceModal(true)} className="text-sm text-red-600 font-medium hover:underline flex items-center">
+                                    <Trash2 className="h-4 w-4 mr-1" /> Delete All Compliance Data
+                                </button>
+                            </div>
+                            <div className="overflow-x-auto">
+                                <table className="min-w-full divide-y divide-gray-200">
+                                    <thead className="bg-gray-50">
+                                        <tr>
+                                            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider w-10">Act</th>
+                                            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Framework</th>
+                                            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Applicability</th>
+                                            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Classification</th>
+                                            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Rationale</th>
+                                            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Implication</th>
                                         </tr>
-                                    ))}
-                                </tbody>
-                            </table>
+                                    </thead>
+                                    <tbody className="bg-white divide-y divide-gray-200">
+                                        {complianceData.map((row, idx) => (
+                                            <tr key={idx}>
+                                                <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                                                    {editingId === `comp-${idx}` ? (
+                                                        <div className="flex flex-col space-y-1">
+                                                            <button onClick={() => saveComplianceEdit(idx)} className="text-green-600 hover:text-green-800"><Save className="h-4 w-4" /></button>
+                                                            <button onClick={() => setEditingId(null)} className="text-gray-400 hover:text-gray-600"><X className="h-4 w-4" /></button>
+                                                        </div>
+                                                    ) : (
+                                                        <button onClick={() => { setEditingId(`comp-${idx}`); setEditForm(row); }} className="text-gray-400 hover:text-indigo-600"><Edit2 className="h-4 w-4" /></button>
+                                                    )}
+                                                </td>
+                                                {editingId === `comp-${idx}` ? (
+                                                    <>
+                                                        <td className="p-2"><textarea value={editForm.framework} onChange={e => setEditForm({ ...editForm, framework: e.target.value })} className="w-full text-xs border rounded p-1" rows={3} /></td>
+                                                        <td className="p-2"><textarea value={editForm.applicability} onChange={e => setEditForm({ ...editForm, applicability: e.target.value })} className="w-full text-xs border rounded p-1" rows={3} /></td>
+                                                        <td className="p-2"><textarea value={editForm.classification} onChange={e => setEditForm({ ...editForm, classification: e.target.value })} className="w-full text-xs border rounded p-1" rows={3} /></td>
+                                                        <td className="p-2"><textarea value={editForm.drivers} onChange={e => setEditForm({ ...editForm, drivers: e.target.value })} className="w-full text-xs border rounded p-1" rows={4} /></td>
+                                                        <td className="p-2"><textarea value={editForm.implication} onChange={e => setEditForm({ ...editForm, implication: e.target.value })} className="w-full text-xs border rounded p-1" rows={4} /></td>
+                                                    </>
+                                                ) : (
+                                                    <>
+                                                        <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900"><div className="prose prose-sm"><ReactMarkdown remarkPlugins={[remarkGfm]}>{row.framework.replace(/<br\s*\/?>/gi, '\n')}</ReactMarkdown></div></td>
+                                                        <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500"><div className="prose prose-sm"><ReactMarkdown remarkPlugins={[remarkGfm]}>{row.applicability.replace(/<br\s*\/?>/gi, '\n')}</ReactMarkdown></div></td>
+                                                        <td className="px-6 py-4 text-sm text-gray-500"><div className="prose prose-sm"><ReactMarkdown remarkPlugins={[remarkGfm]}>{row.classification.replace(/<br\s*\/?>/gi, '\n')}</ReactMarkdown></div></td>
+                                                        <td className="px-6 py-4 text-sm text-gray-500 w-1/4"><div className="prose prose-sm"><ReactMarkdown remarkPlugins={[remarkGfm]}>{row.drivers.replace(/<br\s*\/?>/gi, '\n')}</ReactMarkdown></div></td>
+                                                        <td className="px-6 py-4 text-sm text-gray-500 w-1/4"><div className="prose prose-sm"><ReactMarkdown remarkPlugins={[remarkGfm]}>{row.implication.replace(/<br\s*\/?>/gi, '\n')}</ReactMarkdown></div></td>
+                                                    </>
+                                                )}
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
                         </div>
                     )}
                 </div>
@@ -435,6 +590,70 @@ const Phase1 = () => {
                     <Check className="mr-2 h-4 w-4" /> Confirm & Proceed to Phase 2
                 </button>
             </div>
+
+            {/* Delete Context Confirmation Modal */}
+            {showDeleteContextModal && (
+                <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+                    <div className="bg-white rounded-lg p-6 max-w-md w-full mx-4 shadow-xl">
+                        <div className="flex items-center mb-4">
+                            <AlertCircle className="h-6 w-6 text-red-600 mr-3" />
+                            <h3 className="text-lg font-bold text-gray-900">Delete All Company Context?</h3>
+                        </div>
+                        <p className="text-gray-600 mb-6">
+                            Are you sure you want to delete all company context data? This action cannot be undone.
+                        </p>
+                        <div className="flex justify-end space-x-3">
+                            <button
+                                onClick={() => setShowDeleteContextModal(false)}
+                                className="px-4 py-2 text-sm font-medium text-gray-700 bg-gray-100 rounded-md hover:bg-gray-200"
+                            >
+                                Cancel
+                            </button>
+                            <button
+                                onClick={() => {
+                                    setShowDeleteContextModal(false);
+                                    handleDeleteContext();
+                                }}
+                                className="px-4 py-2 text-sm font-medium text-white bg-red-600 rounded-md hover:bg-red-700"
+                            >
+                                Delete All
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* Delete Compliance Confirmation Modal */}
+            {showDeleteComplianceModal && (
+                <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+                    <div className="bg-white rounded-lg p-6 max-w-md w-full mx-4 shadow-xl">
+                        <div className="flex items-center mb-4">
+                            <AlertCircle className="h-6 w-6 text-red-600 mr-3" />
+                            <h3 className="text-lg font-bold text-gray-900">Delete All Compliance Data?</h3>
+                        </div>
+                        <p className="text-gray-600 mb-6">
+                            Are you sure you want to delete all compliance context data? This action cannot be undone.
+                        </p>
+                        <div className="flex justify-end space-x-3">
+                            <button
+                                onClick={() => setShowDeleteComplianceModal(false)}
+                                className="px-4 py-2 text-sm font-medium text-gray-700 bg-gray-100 rounded-md hover:bg-gray-200"
+                            >
+                                Cancel
+                            </button>
+                            <button
+                                onClick={() => {
+                                    setShowDeleteComplianceModal(false);
+                                    handleDeleteCompliance();
+                                }}
+                                className="px-4 py-2 text-sm font-medium text-white bg-red-600 rounded-md hover:bg-red-700"
+                            >
+                                Delete All
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
         </div>
     );
 };
